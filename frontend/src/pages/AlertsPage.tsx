@@ -83,6 +83,8 @@ export default function AlertsPage() {
   }, [])
 
   useEffect(() => {
+    // load() only sets state after awaiting the API, which is the external system this effect syncs with.
+    // oxlint-disable-next-line react/set-state-in-effect
     if (ready) load()
   }, [ready, load])
 

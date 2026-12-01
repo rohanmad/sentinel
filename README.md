@@ -1,5 +1,7 @@
 # Sentinel
 
+[![CI](https://github.com/rohanmad/sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/rohanmad/sentinel/actions/workflows/ci.yml)
+
 Real-time GPS jamming and spoofing detection from public aircraft transponder (ADS-B) data.
 
 ![Live map](docs/live-map.png)
@@ -40,7 +42,7 @@ flowchart LR
 | Service | Role |
 | --- | --- |
 | `poller` | Polls each monitored region from each source, sharing a token bucket per source, and appends raw responses to a Redis stream. |
-| `processor` | Reads the stream in a consumer group, classifies every position, aggregates votes into H3 cells over a 30-minute window, updates events every 30 s, writes to TimescaleDB, and publishes a live snapshot. Its state is checkpointed to Redis so a restart resumes without losing the window. |
+| `processor` | Reads the stream in a consumer group, classifies every position, aggregates votes into H3 cells over a 30-minute window, updates events every 30 s, writes to TimescaleDB, and publishes a live snapshot. Its state is checkpointed to Redis (versioned) so a restart resumes without losing the window; if a checkpoint can't be restored, events left open are closed and their subscribers notified before detection starts fresh. |
 | `notifier` | Turns outbox rows into per-rule notifications (idempotency keys make retries harmless), leases due rows with `FOR UPDATE SKIP LOCKED`, and retries with jittered exponential backoff. Webhook targets are re-checked against private address ranges at send time. |
 | `api` | FastAPI with asyncpg. Serves live cells from the in-memory snapshot, caches database-backed reads in Redis with per-process request coalescing, and fans WebSocket frames out with one-slot queues so slow clients skip stale frames instead of building a backlog. |
 | `web` | Vite + React + TypeScript, MapLibre basemap with a deck.gl H3 layer, served by nginx. Route-level code splitting keeps the initial load at 83 kB gzipped. |
@@ -119,7 +121,7 @@ Local development:
 
 ```bash
 cd backend && uv sync
-uv run pytest                     # 42 tests; integration tests use the compose db (port 5433) and redis
+uv run pytest                     # 43 tests; integration tests use the compose db (port 5433) and redis
 uv run sentinel backtest synthetic --seeds 10 --hours 4
 cd ../frontend && npm install && npm run dev   # proxies /api and /ws to localhost:8000
 ```
@@ -159,7 +161,7 @@ loadtest/             k6 scenario
 ## Testing and CI
 
 - 23 unit tests for the detector, covering witness rules, onset windows, hysteresis, merging, and spoof attribution.
-- 19 integration tests against real TimescaleDB and Redis: auth, ownership checks, area validation, bbox queries, rate limiting, SSRF rejection, and the notifier's fan-out, idempotency, backoff, dead-lettering, and send-time revalidation.
+- 20 integration tests against real TimescaleDB and Redis: auth, ownership checks, area validation, bbox queries, rate limiting, SSRF rejection, and the notifier's fan-out, idempotency, backoff, dead-lettering, send-time revalidation, and closing events orphaned by a lost checkpoint.
 - CI runs ruff, the full test suite with TimescaleDB and Redis service containers, a synthetic backtest that fails the build if detection rate, false alarms, or delay regress, the frontend lint and build, and the Docker image builds.
 
 ## Limitations
@@ -168,6 +170,10 @@ loadtest/             k6 scenario
 - No traffic means no data. Empty areas are unknown, not clean.
 - The map shows where aircraft were affected, not where an emitter is.
 - Coverage depends on volunteer receivers, which are dense in Europe and sparse over oceans and conflict zones.
+
+## License
+
+Code is MIT licensed (see [LICENSE](LICENSE)). Aircraft data remains under its providers' terms.
 
 ## Data and attribution
 

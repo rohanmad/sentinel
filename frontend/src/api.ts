@@ -1,5 +1,5 @@
 export type Severity = 'low' | 'medium' | 'high'
-export type EventKind = 'jamming' | 'spoofing'
+type EventKind = 'jamming' | 'spoofing'
 export type BBox = [number, number, number, number]
 
 export interface Cell {
@@ -38,7 +38,7 @@ export interface StoredEvent extends Omit<LiveEvent, 'opened_at' | 'confirmed_at
   timeline?: { time: string; cells: number; affected: number; pct_bad: number }[]
 }
 
-export interface LiveStats {
+interface LiveStats {
   tracked_aircraft?: number
   cells?: number
   active_events?: number

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import httpx
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from sentinel.detection.events import Change
 from sentinel.models import EventStatus
 from sentinel.services.notifier import deliver_due, fan_out
+from sentinel.storage.repository import close_orphaned_events
 
 from .helpers import make_event, record
 
@@ -103,6 +105,21 @@ async def test_close_only_notifies_rules_that_saw_the_open(pool, settings, rule)
     assert await run_fan_out(pool, settings) == 2
     changes = [n["change"] for n in await notifications(pool)]
     assert changes == ["opened", "closed"]
+
+
+async def test_orphaned_events_close_and_notify(pool, settings, rule):
+    await record(pool, make_event("evt_orphan", 54.8, 20.3, pct_bad=40))
+    await record(pool, make_event("evt_done", 54.9, 20.4, status=EventStatus.CLOSED), Change.CLOSED)
+    async with pool.acquire() as conn:
+        assert await close_orphaned_events(conn, time.time()) == 1
+    assert await pool.fetchval("SELECT status FROM events WHERE id = 'evt_orphan'") == "closed"
+
+    await run_fan_out(pool, settings)
+    receiver = Receiver()
+    async with receiver.client() as client:
+        await deliver_due(pool, client, settings)
+    assert [b["change"] for b in receiver.requests] == ["opened", "closed"]
+    assert "near Test Region has ended (peak 40% degraded)" in receiver.requests[1]["text"]
 
 
 async def test_failed_delivery_backs_off_then_dies(pool, settings, rule):

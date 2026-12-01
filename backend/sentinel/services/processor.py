@@ -5,6 +5,7 @@ import pickle
 import socket
 import time
 
+import asyncpg
 import orjson
 import redis.asyncio as aioredis
 from redis.exceptions import ResponseError
@@ -25,6 +26,9 @@ log = logging.getLogger("sentinel.processor")
 
 GROUP = "processor"
 STATE_KEY = "processor:state"
+# Bump when pickled detector classes change shape: slotted dataclasses restore fields by position,
+# so an old checkpoint would load into the wrong fields instead of failing.
+STATE_VERSION = 2
 LIVE_CHANNEL = "live"
 LIVE_CELLS_KEY = "live:cells"
 LIVE_EVENTS_KEY = "live:events"
@@ -64,22 +68,29 @@ class ProcessorService:
         self.pending_spoofs: list[SpoofReport] = []
         self.pending_ids: list[bytes] = []
 
-    async def restore(self, redis: aioredis.Redis) -> Processor:
+    async def restore(self, redis: aioredis.Redis, pool: asyncpg.Pool) -> Processor:
         raw = await redis.get(STATE_KEY)
         regions = load_regions(self.settings.regions)
         if raw:
             try:
-                proc = pickle.loads(raw)
-                if isinstance(proc, Processor) and proc.s == self.det:
-                    proc.regions = regions
-                    log.info(
-                        "restored state: %d aircraft, %d cells",
-                        len(proc.tracker.states),
-                        len(proc.aggregator.votes),
-                    )
-                    return proc
+                saved = pickle.loads(raw)
+                if isinstance(saved, tuple) and saved[0] == STATE_VERSION:
+                    proc = saved[1]
+                    if isinstance(proc, Processor) and proc.s == self.det:
+                        proc.regions = regions
+                        log.info(
+                            "restored state: %d aircraft, %d cells",
+                            len(proc.tracker.states),
+                            len(proc.aggregator.votes),
+                        )
+                        return proc
+                log.warning("discarding processor state from another version or detection config")
             except Exception:
                 log.exception("discarding unreadable processor state")
+        async with pool.acquire() as conn:
+            closed = await repo.close_orphaned_events(conn, time.time())
+        if closed:
+            log.info("closed %d events left open by the previous processor", closed)
         return Processor(self.det, regions)
 
     async def run(self) -> None:
@@ -90,7 +101,7 @@ class ProcessorService:
         except ResponseError as exc:
             if "BUSYGROUP" not in str(exc):
                 raise
-        self.proc = await self.restore(redis)
+        self.proc = await self.restore(redis, pool)
         next_tick = time.time() + self.settings.tick_seconds
         stream_id = "0"  # first drain anything delivered to us before a restart
         try:
@@ -152,7 +163,7 @@ class ProcessorService:
             )
             p.set(LIVE_EVENTS_KEY, orjson.dumps(snapshot["events"]))
             p.set(LIVE_STATS_KEY, orjson.dumps({"at": now, **snapshot["stats"]}))
-            p.set(STATE_KEY, pickle.dumps(self.proc))
+            p.set(STATE_KEY, pickle.dumps((STATE_VERSION, self.proc)))
             p.publish(LIVE_CHANNEL, data)
             await p.execute()
 

@@ -20,7 +20,6 @@ class Vote(IntEnum):
 
 @dataclass(slots=True)
 class AircraftState:
-    flight_start: float
     last_ts: float
     witness: bool = False
     degraded_since: float | None = None
@@ -47,7 +46,7 @@ class AircraftTracker:
         """Returns None for duplicate or out-of-order reports, which callers should drop."""
         st = self.states.get(o.hex)
         if st is None or o.ts - st.last_ts > self.s.flight_gap_seconds:
-            st = AircraftState(flight_start=o.ts, last_ts=o.ts - 1e-6)
+            st = AircraftState(last_ts=o.ts - 1e-6)
             self.states[o.hex] = st
         if o.ts <= st.last_ts:
             return None

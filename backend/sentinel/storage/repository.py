@@ -128,6 +128,33 @@ ON CONFLICT (id) DO UPDATE SET
 """
 
 
+async def close_orphaned_events(conn: asyncpg.Connection, now: float) -> int:
+    """Close events a previous processor left open; a fresh detector can't track or close them."""
+    async with conn.transaction():
+        rows = await conn.fetch(
+            """
+            UPDATE events SET status = 'closed', closed_at = $1, updated_at = $1, current_pct_bad = 0
+            WHERE status <> 'closed'
+            RETURNING id, kind, status, severity, region, opened_at, confirmed_at, updated_at, closed_at,
+                      peak_pct_bad, current_pct_bad, max_affected, affected_aircraft, cells, merged_into,
+                      ST_X(centroid) AS lon, ST_Y(centroid) AS lat
+            """,
+            ts(now),
+        )
+        for r in rows:
+            event = dict(r)
+            for k in ("opened_at", "confirmed_at", "updated_at", "closed_at"):
+                event[k] = event[k].timestamp() if event[k] else None
+            lon, lat = event.pop("lon"), event.pop("lat")
+            event["centroid"] = [lon, lat] if lat is not None else None
+            await conn.execute(
+                "INSERT INTO outbox (topic, payload) VALUES ($1, $2)",
+                "event.closed",
+                {"change": "closed", "event": event, "at": now},
+            )
+    return len(rows)
+
+
 async def record_event_changes(conn: asyncpg.Connection, now: float, changes: list[EventChange]) -> None:
     """Persist event state, a snapshot, and an outbox row atomically per change."""
     for ch in changes:
