@@ -10,6 +10,7 @@ import asyncpg
 import httpx
 
 from sentinel import metrics
+from sentinel.api.targets import TargetError, validate_target
 from sentinel.config import Settings
 from sentinel.storage.db import create_pool
 
@@ -71,7 +72,8 @@ async def fan_out(conn: asyncpg.Connection, settings: Settings) -> int:
                     if change == "closed":
                         notified = await conn.fetchval(
                             "SELECT 1 FROM notifications WHERE rule_id = $1 AND event_id = $2 LIMIT 1",
-                            rule["id"], event["id"],
+                            rule["id"],
+                            event["id"],
                         )
                         if not notified:
                             continue
@@ -83,7 +85,12 @@ async def fan_out(conn: asyncpg.Connection, settings: Settings) -> int:
                         VALUES ($1, $2, $3, $4, $5, to_timestamp($6))
                         ON CONFLICT (idempotency_key) DO NOTHING
                         """,
-                        rule["id"], event["id"], change, body, key, payload["at"],
+                        rule["id"],
+                        event["id"],
+                        change,
+                        body,
+                        key,
+                        payload["at"],
                     )
                     created += int(status.endswith("1"))
             await conn.execute("UPDATE outbox SET processed_at = now() WHERE id = $1", row["id"])
@@ -109,9 +116,11 @@ async def deliver_due(pool: asyncpg.Pool, client: httpx.AsyncClient, settings: S
 
     async def send(row) -> None:
         try:
+            # Re-resolve on every send: a hostname that was public at rule creation can be re-pointed inward.
+            await validate_target(row["channel"], row["target"], settings.allow_private_webhooks)
             resp = await client.post(row["target"], json=row["payload"])
             resp.raise_for_status()
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, TargetError) as exc:
             attempts = row["attempts"] + 1
             dead = attempts >= settings.notifier_max_attempts
             delay = min(5 * 2**attempts, 3600) * random.uniform(0.8, 1.2)
@@ -119,7 +128,10 @@ async def deliver_due(pool: asyncpg.Pool, client: httpx.AsyncClient, settings: S
                 await conn.execute(
                     "UPDATE notifications SET attempts = $2, last_error = $3, status = $4, "
                     "next_attempt_at = $5 WHERE id = $1",
-                    row["id"], attempts, str(exc)[:500], "dead" if dead else "pending",
+                    row["id"],
+                    attempts,
+                    str(exc)[:500],
+                    "dead" if dead else "pending",
                     datetime.now(UTC) + timedelta(seconds=delay),
                 )
             metrics.NOTIFICATIONS.labels(row["channel"], "dead" if dead else "retry").inc()

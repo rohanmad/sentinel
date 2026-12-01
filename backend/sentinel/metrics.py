@@ -3,7 +3,9 @@ from prometheus_client import Counter, Gauge, Histogram, start_http_server
 POLL_REQUESTS = Counter("sentinel_poll_requests_total", "Upstream poll requests", ["source", "status"])
 POLL_LATENCY = Histogram("sentinel_poll_latency_seconds", "Upstream request latency", ["source"])
 AIRCRAFT_PER_POLL = Histogram(
-    "sentinel_aircraft_per_poll", "Aircraft per region response", buckets=(0, 10, 50, 100, 200, 400, 800, 1600)
+    "sentinel_aircraft_per_poll",
+    "Aircraft per region response",
+    buckets=(0, 10, 50, 100, 200, 400, 800, 1600),
 )
 
 OBS_INGESTED = Counter("sentinel_observations_total", "Observations accepted by the processor", ["vote"])
@@ -21,7 +23,9 @@ EVENT_CHANGES = Counter("sentinel_event_changes_total", "Event lifecycle changes
 TRACKED_AIRCRAFT = Gauge("sentinel_tracked_aircraft", "Aircraft with live state")
 STREAM_LAG = Gauge("sentinel_stream_pending", "Unacknowledged messages in the raw stream")
 
-NOTIFICATIONS = Counter("sentinel_notifications_total", "Notification delivery attempts", ["channel", "result"])
+NOTIFICATIONS = Counter(
+    "sentinel_notifications_total", "Notification delivery attempts", ["channel", "result"]
+)
 NOTIFICATION_LATENCY = Histogram(
     "sentinel_notification_delay_seconds",
     "Event change to successful delivery",

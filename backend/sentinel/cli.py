@@ -18,8 +18,15 @@ def _logging() -> None:
 def cmd_api(args: argparse.Namespace) -> None:
     import uvicorn
 
-    uvicorn.run("sentinel.api.app:create_app", factory=True, host=args.host, port=args.port,
-                proxy_headers=True, workers=args.workers, log_level="info")
+    uvicorn.run(
+        "sentinel.api.app:create_app",
+        factory=True,
+        host=args.host,
+        port=args.port,
+        proxy_headers=True,
+        workers=args.workers,
+        log_level="info",
+    )
 
 
 def cmd_worker(args: argparse.Namespace) -> None:

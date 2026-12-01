@@ -1,8 +1,10 @@
+import { lazy, Suspense } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
-import AboutPage from './pages/AboutPage'
-import AlertsPage from './pages/AlertsPage'
-import EventPage from './pages/EventPage'
-import MapPage from './pages/MapPage'
+
+const MapPage = lazy(() => import('./pages/MapPage'))
+const EventPage = lazy(() => import('./pages/EventPage'))
+const AlertsPage = lazy(() => import('./pages/AlertsPage'))
+const AboutPage = lazy(() => import('./pages/AboutPage'))
 
 export default function App() {
   return (
@@ -24,12 +26,14 @@ export default function App() {
           <a href="/api/docs">API</a>
         </div>
       </nav>
-      <Routes>
-        <Route path="/" element={<MapPage />} />
-        <Route path="/events/:id" element={<EventPage />} />
-        <Route path="/alerts" element={<AlertsPage />} />
-        <Route path="/about" element={<AboutPage />} />
-      </Routes>
+      <Suspense fallback={<div className="page"><p className="muted">Loading…</p></div>}>
+        <Routes>
+          <Route path="/" element={<MapPage />} />
+          <Route path="/events/:id" element={<EventPage />} />
+          <Route path="/alerts" element={<AlertsPage />} />
+          <Route path="/about" element={<AboutPage />} />
+        </Routes>
+      </Suspense>
     </div>
   )
 }

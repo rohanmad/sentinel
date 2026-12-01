@@ -165,8 +165,17 @@ def test_parse_adsblol_payload_with_ms_clock():
     payload = {
         "now": 1_800_000_000_000,
         "ac": [
-            {"hex": "ABC123", "type": "adsb_icao", "lat": 55, "lon": 20, "alt_baro": 37000,
-             "nic": 8, "nac_p": 11, "seen_pos": 1.5, "flight": "BTI762  "},
+            {
+                "hex": "ABC123",
+                "type": "adsb_icao",
+                "lat": 55,
+                "lon": 20,
+                "alt_baro": 37000,
+                "nic": 8,
+                "nac_p": 11,
+                "seen_pos": 1.5,
+                "flight": "BTI762  ",
+            },
             {"hex": "def456", "type": "adsb_icao", "alt_baro": "ground", "lat": 54, "lon": 19},
             {"hex": "nopos"},
         ],
@@ -178,10 +187,22 @@ def test_parse_adsblol_payload_with_ms_clock():
 
 
 def test_parse_adsbfi_payload_with_seconds_clock():
-    payload = {"now": 1_800_000_000.0, "aircraft": [
-        {"hex": "4cadf0", "type": "adsb_icao", "lat": 55.5, "lon": 12.8, "alt_baro": 5800, "nic": 8,
-         "nac_p": 11, "seen_pos": 0.5, "gpsOkBefore": 1_799_999_000.0},
-    ]}
+    payload = {
+        "now": 1_800_000_000.0,
+        "aircraft": [
+            {
+                "hex": "4cadf0",
+                "type": "adsb_icao",
+                "lat": 55.5,
+                "lon": 12.8,
+                "alt_baro": 5800,
+                "nic": 8,
+                "nac_p": 11,
+                "seen_pos": 0.5,
+                "gpsOkBefore": 1_799_999_000.0,
+            },
+        ],
+    }
     (o,) = parse_response(payload, "adsb.fi")
     assert o.ts == 1_799_999_999.5
     assert o.gps_ok_before == 1_799_999_000.0
@@ -211,4 +232,7 @@ class TestEndToEnd:
         kinds = {e.kind for e in result.events}
         assert EventKind.SPOOFING in kinds
         truth = [GroundTruth(EventKind.SPOOFING, 55.3, 20.5, 60, spoofer.start, spoofer.end)]
-        assert score([e for e in result.events if e.kind == EventKind.SPOOFING], truth, 4 * 3600).detection_rate == 1.0
+        assert (
+            score([e for e in result.events if e.kind == EventKind.SPOOFING], truth, 4 * 3600).detection_rate
+            == 1.0
+        )

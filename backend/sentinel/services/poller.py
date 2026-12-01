@@ -40,7 +40,9 @@ class RegionSchedule:
         self.next_at = time.monotonic() + backoff * random.uniform(0.8, 1.2)
 
 
-async def poll_source(spec: SourceSpec, regions: tuple[Region, ...], settings: Settings, redis: aioredis.Redis) -> None:
+async def poll_source(
+    spec: SourceSpec, regions: tuple[Region, ...], settings: Settings, redis: aioredis.Redis
+) -> None:
     rate = spec.requests_per_second
     if settings.max_requests_per_second:
         rate = min(rate, settings.max_requests_per_second)

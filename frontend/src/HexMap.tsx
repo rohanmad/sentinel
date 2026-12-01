@@ -4,7 +4,7 @@ import { ScatterplotLayer } from '@deck.gl/layers'
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { BBox, Cell, LiveEvent } from './api'
 
 // MapLibre resolves its worker relative to its own module, which no longer exists once bundled.
@@ -15,7 +15,7 @@ const MIN_AIRCRAFT = 3
 
 type RGBA = [number, number, number, number]
 
-export function cellColor(c: Cell): RGBA {
+function cellColor(c: Cell): RGBA {
   if (c.total < MIN_AIRCRAFT) return [139, 148, 158, 40]
   if (c.pct_bad > 10) return [248, 81, 73, 190]
   if (c.pct_bad >= 2) return [210, 153, 34, 170]
@@ -38,7 +38,9 @@ export default function HexMap({ cells, events = [], highlight, focus, initialVi
   const map = useRef<maplibregl.Map | null>(null)
   const overlay = useRef<MapboxOverlay | null>(null)
   const handlers = useRef({ onBounds, onSelectEvent, onHover })
-  handlers.current = { onBounds, onSelectEvent, onHover }
+  useLayoutEffect(() => {
+    handlers.current = { onBounds, onSelectEvent, onHover }
+  })
 
   useEffect(() => {
     if (!container.current) return
@@ -57,9 +59,14 @@ export default function HexMap({ cells, events = [], highlight, focus, initialVi
       handlers.current.onBounds?.([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])
     }
     m.on('load', emit)
+    m.once('load', () => {
+      // Compact attribution starts expanded; collapse it to the (i) button so it doesn't cover the legend.
+      container.current?.querySelector('.maplibregl-compact-show')?.classList.remove('maplibregl-compact-show')
+    })
     m.on('moveend', emit)
     map.current = m
-    overlay.current = o    return () => {
+    overlay.current = o
+    return () => {
       m.remove()
       map.current = null
     }

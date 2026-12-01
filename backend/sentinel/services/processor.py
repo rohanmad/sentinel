@@ -72,7 +72,11 @@ class ProcessorService:
                 proc = pickle.loads(raw)
                 if isinstance(proc, Processor) and proc.s == self.det:
                     proc.regions = regions
-                    log.info("restored state: %d aircraft, %d cells", len(proc.tracker.states), len(proc.aggregator.votes))
+                    log.info(
+                        "restored state: %d aircraft, %d cells",
+                        len(proc.tracker.states),
+                        len(proc.aggregator.votes),
+                    )
                     return proc
             except Exception:
                 log.exception("discarding unreadable processor state")
@@ -142,7 +146,10 @@ class ProcessorService:
         snapshot = live_snapshot(result, self.proc, {"observations_last_tick": len(obs)})
         data = orjson.dumps(snapshot)
         async with redis.pipeline(transaction=False) as p:
-            p.set(LIVE_CELLS_KEY, orjson.dumps({"at": now, "resolution": snapshot["resolution"], "cells": snapshot["cells"]}))
+            p.set(
+                LIVE_CELLS_KEY,
+                orjson.dumps({"at": now, "resolution": snapshot["resolution"], "cells": snapshot["cells"]}),
+            )
             p.set(LIVE_EVENTS_KEY, orjson.dumps(snapshot["events"]))
             p.set(LIVE_STATS_KEY, orjson.dumps({"at": now, **snapshot["stats"]}))
             p.set(STATE_KEY, pickle.dumps(self.proc))
@@ -152,8 +159,15 @@ class ProcessorService:
         for ch in result.changes:
             metrics.EVENT_CHANGES.labels(str(ch.event.kind), str(ch.change)).inc()
             if str(ch.change) != "updated":
-                log.info("event %s %s %s region=%s cells=%d peak=%.1f%%", ch.event.kind, ch.change, ch.event.id,
-                         ch.event.region, len(ch.event.cells), ch.event.peak_pct_bad)
+                log.info(
+                    "event %s %s %s region=%s cells=%d peak=%.1f%%",
+                    ch.event.kind,
+                    ch.change,
+                    ch.event.id,
+                    ch.event.region,
+                    len(ch.event.cells),
+                    ch.event.peak_pct_bad,
+                )
         metrics.CELLS.set(len(result.cells))
         metrics.TRACKED_AIRCRAFT.set(len(self.proc.tracker.states))
         metrics.ACTIVE_EVENTS.labels(EventKind.JAMMING).set(len(self.proc.jamming.active()))
@@ -161,8 +175,14 @@ class ProcessorService:
         info = await redis.xpending(RAW_STREAM, GROUP)
         metrics.STREAM_LAG.set(info["pending"] if info else 0)
         metrics.TICK_DURATION.observe(time.perf_counter() - t0)
-        log.info("tick: %d obs, %d cells, %d aircraft, %d changes, %.0f ms", len(obs), len(result.cells),
-                 len(self.proc.tracker.states), len(result.changes), (time.perf_counter() - t0) * 1000)
+        log.info(
+            "tick: %d obs, %d cells, %d aircraft, %d changes, %.0f ms",
+            len(obs),
+            len(result.cells),
+            len(self.proc.tracker.states),
+            len(result.changes),
+            (time.perf_counter() - t0) * 1000,
+        )
 
         self.pending_obs, self.pending_votes, self.pending_spoofs, self.pending_ids = [], [], [], []
 

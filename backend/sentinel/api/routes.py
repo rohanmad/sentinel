@@ -22,8 +22,9 @@ from sentinel.sources.regions import load_regions
 router = APIRouter(prefix="/api")
 
 EVENT_COLUMNS = """
-    id, kind, status, severity, region, opened_at, confirmed_at, updated_at, closed_at, peak_pct_bad,
-    current_pct_bad, max_affected, affected_aircraft, cells, merged_into,
+    id, kind, status, severity, region, opened_at, confirmed_at, updated_at, closed_at,
+    round(peak_pct_bad::numeric, 2)::float8 AS peak_pct_bad,
+    round(current_pct_bad::numeric, 2)::float8 AS current_pct_bad, max_affected, affected_aircraft, cells, merged_into,
     ST_AsGeoJSON(footprint)::json AS footprint, ST_X(centroid) AS lon, ST_Y(centroid) AS lat
 """
 
@@ -117,7 +118,7 @@ async def cells(
                 SELECT max(time) AS time FROM cell_stats
                 WHERE time <= $1 AND time > $1 - interval '5 minutes'
             )
-            SELECT cell, total, bad, pct_bad, spoofed, cell_stats.time
+            SELECT cell, total, bad, round(pct_bad::numeric, 2)::float8 AS pct_bad, spoofed, cell_stats.time
             FROM cell_stats, t WHERE cell_stats.time = t.time
             """,
             at,
@@ -175,12 +176,18 @@ async def get_event(event_id: str, pool: asyncpg.Pool = Depends(get_pool)):
     if row is None or row["status"] == "pending":
         raise HTTPException(404, "event not found")
     snaps = await pool.fetch(
-        "SELECT time, cells, affected, pct_bad FROM event_snapshots WHERE event_id = $1 ORDER BY time",
+        "SELECT time, cells, affected, round(pct_bad::numeric, 2)::float8 AS pct_bad "
+        "FROM event_snapshots WHERE event_id = $1 ORDER BY time",
         event_id,
     )
     d = event_dict(row)
     d["timeline"] = [
-        {"time": s["time"].isoformat(), "cells": s["cells"], "affected": s["affected"], "pct_bad": s["pct_bad"]}
+        {
+            "time": s["time"].isoformat(),
+            "cells": s["cells"],
+            "affected": s["affected"],
+            "pct_bad": s["pct_bad"],
+        }
         for s in snaps
     ]
     return d
@@ -206,8 +213,12 @@ async def timeline(
         bucket_minutes,
     )
     return [
-        {"time": r["bucket"].isoformat(), "hot_cells": r["hot_cells"],
-         "avg_bad": round(r["avg_bad"], 3), "avg_total": round(r["avg_total"], 2)}
+        {
+            "time": r["bucket"].isoformat(),
+            "hot_cells": r["hot_cells"],
+            "avg_bad": round(r["avg_bad"], 3),
+            "avg_total": round(r["avg_total"], 2),
+        }
         for r in rows
     ]
 
@@ -242,8 +253,12 @@ async def create_account(body: AccountCreate, pool: asyncpg.Pool = Depends(get_p
         )
     except asyncpg.UniqueViolationError as exc:
         raise HTTPException(409, "an account with this email already exists") from exc
-    return {"id": user["id"], "email": user["email"], "api_key": api_key,
-            "note": "Store this key now; it cannot be shown again."}
+    return {
+        "id": user["id"],
+        "email": user["email"],
+        "api_key": api_key,
+        "note": "Store this key now; it cannot be shown again.",
+    }
 
 
 @router.get("/me")
@@ -304,7 +319,9 @@ async def create_rule(
         await validate_target(body.channel, body.target, settings.allow_private_webhooks)
     except TargetError as exc:
         raise HTTPException(422, str(exc)) from exc
-    owned = await pool.fetchval("SELECT 1 FROM areas WHERE id = $1 AND user_id = $2", body.area_id, user["id"])
+    owned = await pool.fetchval(
+        "SELECT 1 FROM areas WHERE id = $1 AND user_id = $2", body.area_id, user["id"]
+    )
     if not owned:
         raise HTTPException(404, "area not found")
     row = await pool.fetchrow(
@@ -313,7 +330,12 @@ async def create_rule(
         VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id, area_id, kinds, min_severity, channel, enabled, created_at
         """,
-        user["id"], body.area_id, body.kinds, body.min_severity, body.channel, body.target,
+        user["id"],
+        body.area_id,
+        body.kinds,
+        body.min_severity,
+        body.channel,
+        body.target,
     )
     return {**dict(row), "created_at": row["created_at"].isoformat()}
 
@@ -350,9 +372,10 @@ async def test_rule(
     text = "[Sentinel] Test alert: this rule is connected."
     body = {"content": text} if rule["channel"] == "discord" else {"text": text, "change": "test"}
     try:
+        await validate_target(rule["channel"], rule["target"], settings.allow_private_webhooks)
         resp = await request.app.state.http.post(rule["target"], json=body)
         resp.raise_for_status()
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, TargetError) as exc:
         raise HTTPException(502, f"delivery failed: {exc}") from exc
     return {"delivered": True}
 
@@ -371,7 +394,10 @@ async def list_notifications(
         datetime.now(UTC) - timedelta(days=days),
     )
     return [
-        {**dict(r), "created_at": r["created_at"].isoformat(),
-         "sent_at": r["sent_at"].isoformat() if r["sent_at"] else None}
+        {
+            **dict(r),
+            "created_at": r["created_at"].isoformat(),
+            "sent_at": r["sent_at"].isoformat() if r["sent_at"] else None,
+        }
         for r in rows
     ]

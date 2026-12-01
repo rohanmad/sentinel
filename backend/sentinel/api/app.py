@@ -63,7 +63,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 identity, limit = f"signup:{client_ip(request)}", 5
             allowed, remaining = await check_rate_limit(request.app.state.redis, identity, limit)
             if not allowed:
-                return JSONResponse({"detail": "rate limit exceeded"}, status_code=429, headers={"Retry-After": "60"})
+                return JSONResponse(
+                    {"detail": "rate limit exceeded"}, status_code=429, headers={"Retry-After": "60"}
+                )
             response = await call_next(request)
             response.headers["X-RateLimit-Remaining"] = str(remaining)
             return response

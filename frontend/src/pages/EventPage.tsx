@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, duration, severityColor, type Cell, type StoredEvent } from '../api'
 import HexMap from '../HexMap'
+import { useNow } from '../useNow'
 
 const fmtTime = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 
@@ -10,6 +11,7 @@ export default function EventPage() {
   const { id } = useParams()
   const [event, setEvent] = useState<StoredEvent | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const now = useNow()
 
   useEffect(() => {
     let stop = false
@@ -52,7 +54,7 @@ export default function EventPage() {
       </header>
       <div className="facts">
         <div><span className="label">Detected</span>{fmtTime(start)}</div>
-        <div><span className="label">{end ? 'Ended' : 'Ongoing for'}</span>{end ? fmtTime(end) : duration(Date.parse(start) / 1000, Date.now() / 1000)}</div>
+        <div><span className="label">{end ? 'Ended' : 'Ongoing for'}</span>{end ? fmtTime(end) : duration(Date.parse(start) / 1000, now)}</div>
         {end && <div><span className="label">Duration</span>{duration(Date.parse(start) / 1000, Date.parse(end) / 1000)}</div>}
         <div><span className="label">Peak degraded</span>{event.peak_pct_bad.toFixed(1)}%</div>
         <div><span className="label">Aircraft affected</span>{event.affected_aircraft}</div>

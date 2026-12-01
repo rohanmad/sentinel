@@ -84,9 +84,7 @@ class EventDetector:
             for c in e.cells:
                 owned[c] = e
 
-        anomalous = {
-            c for c, st in stats.items() if self._opens(st) or (c in owned and self._sustains(st))
-        }
+        anomalous = {c for c, st in stats.items() if self._opens(st) or (c in owned and self._sustains(st))}
         components = connected_components(anomalous, self.s.merge_ring)
 
         # Group components that touch the same live event (an event may span several components while

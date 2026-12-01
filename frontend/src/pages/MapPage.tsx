@@ -3,9 +3,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, duration, severityColor, timeAgo, type Cell, type LiveEvent, type Stats, type StoredEvent } from '../api'
 import HexMap from '../HexMap'
 import { useLive } from '../useLive'
+import { useNow } from '../useNow'
 
 function EventCard({ e, onFocus }: { e: LiveEvent; onFocus: () => void }) {
   const since = e.confirmed_at ?? e.opened_at
+  const now = useNow()
   return (
     <button className="event-card" onClick={onFocus}>
       <div className="event-card-top">
@@ -18,7 +20,7 @@ function EventCard({ e, onFocus }: { e: LiveEvent; onFocus: () => void }) {
         <span><b>{e.current_pct_bad.toFixed(0)}%</b> degraded</span>
         <span><b>{e.affected_aircraft}</b> aircraft</span>
         <span><b>{e.cells.length}</b> cells</span>
-        <span>{duration(since, Date.now() / 1000)}</span>
+        <span>{duration(since, now)}</span>
       </div>
     </button>
   )
@@ -42,8 +44,8 @@ export default function MapPage() {
     return () => clearInterval(t)
   }, [])
 
-  const events = frame?.events ?? []
-  const cells = frame?.cells ?? []
+  const events = useMemo(() => frame?.events ?? [], [frame])
+  const cells = useMemo(() => frame?.cells ?? [], [frame])
   const degraded = useMemo(() => cells.reduce((n, c) => n + c.bad, 0), [cells])
 
   return (

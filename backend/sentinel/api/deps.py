@@ -32,13 +32,17 @@ async def current_user(
 ) -> asyncpg.Record:
     if not x_api_key:
         raise HTTPException(401, "missing X-API-Key header")
-    user = await pool.fetchrow("SELECT id, email, created_at FROM users WHERE api_key_hash = $1", hash_key(x_api_key))
+    user = await pool.fetchrow(
+        "SELECT id, email, created_at FROM users WHERE api_key_hash = $1", hash_key(x_api_key)
+    )
     if user is None:
         raise HTTPException(401, "invalid API key")
     return user
 
 
-async def check_rate_limit(redis: aioredis.Redis, identity: str, limit: int, window_s: int = 60) -> tuple[bool, int]:
+async def check_rate_limit(
+    redis: aioredis.Redis, identity: str, limit: int, window_s: int = 60
+) -> tuple[bool, int]:
     """Fixed-window counter. Returns (allowed, remaining)."""
     bucket = int(time.time() // window_s)
     key = f"rl:{identity}:{bucket}"

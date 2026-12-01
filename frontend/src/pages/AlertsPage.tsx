@@ -135,7 +135,7 @@ export default function AlertsPage() {
           </div>
           <button type="submit">Save area</button>
           <ul className="list">{areas.map((a) => (
-            <li key={a.id}>{a.name} <button className="link" onClick={() => run(() => api(`/areas/${a.id}`, { method: 'DELETE' }), 'Area deleted.')}>delete</button></li>
+            <li key={a.id}>{a.name} <button type="button" className="link" onClick={() => run(() => api(`/areas/${a.id}`, { method: 'DELETE' }), 'Area deleted.')}>delete</button></li>
           ))}</ul>
         </form>
 

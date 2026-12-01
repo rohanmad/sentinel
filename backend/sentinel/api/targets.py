@@ -25,7 +25,9 @@ async def validate_target(channel: str, url: str, allow_private: bool = False) -
     if allow_private:
         return url
     try:
-        infos = await asyncio.get_running_loop().getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+        infos = await asyncio.get_running_loop().getaddrinfo(
+            host, parsed.port or 443, type=socket.SOCK_STREAM
+        )
     except socket.gaierror as exc:
         raise TargetError(f"cannot resolve {host}") from exc
     for info in infos:

@@ -64,12 +64,16 @@ class CellAggregator:
         for cell, per_cell in self.votes.items():
             bad = frozenset(h for h, (_, good_n, bad_n) in per_cell.items() if bad_n > 0 and bad_n >= good_n)
             total = len(per_cell)
-            out[cell] = CellStat(cell=cell, total=total, bad=len(bad), pct_bad=pct_bad(len(bad), total), bad_hexes=bad)
+            out[cell] = CellStat(
+                cell=cell, total=total, bad=len(bad), pct_bad=pct_bad(len(bad), total), bad_hexes=bad
+            )
         for cell, per_cell in self.spoofs.items():
             spoofed = frozenset(per_cell)
             stat = out.get(cell)
             if stat is None:
-                out[cell] = CellStat(cell=cell, total=0, bad=0, pct_bad=0.0, spoofed=len(spoofed), spoofed_hexes=spoofed)
+                out[cell] = CellStat(
+                    cell=cell, total=0, bad=0, pct_bad=0.0, spoofed=len(spoofed), spoofed_hexes=spoofed
+                )
             else:
                 stat.spoofed = len(spoofed)
                 stat.spoofed_hexes = spoofed

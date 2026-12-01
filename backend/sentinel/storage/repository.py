@@ -13,8 +13,20 @@ from sentinel.detection.tracker import Vote
 from sentinel.models import CellStat, Event, Observation, SpoofReport
 
 POSITION_COLUMNS = (
-    "time", "hex", "lat", "lon", "alt_baro", "on_ground", "nic", "nac_p",
-    "gps_ok_before", "pos_type", "source", "flight", "gs", "vote",
+    "time",
+    "hex",
+    "lat",
+    "lon",
+    "alt_baro",
+    "on_ground",
+    "nic",
+    "nac_p",
+    "gps_ok_before",
+    "pos_type",
+    "source",
+    "flight",
+    "gs",
+    "vote",
 )
 
 
@@ -31,8 +43,20 @@ def footprint_geojson(cells: set[str] | list[str]) -> str | None:
 async def copy_positions(conn: asyncpg.Connection, observations: list[Observation], votes: list[Vote]) -> int:
     records = [
         (
-            ts(o.ts), o.hex, o.lat, o.lon, o.alt_baro, o.on_ground, o.nic, o.nac_p,
-            ts(o.gps_ok_before), o.pos_type, o.source, o.flight, o.gs, int(v),
+            ts(o.ts),
+            o.hex,
+            o.lat,
+            o.lon,
+            o.alt_baro,
+            o.on_ground,
+            o.nic,
+            o.nac_p,
+            ts(o.gps_ok_before),
+            o.pos_type,
+            o.source,
+            o.flight,
+            o.gs,
+            int(v),
         )
         for o, v in zip(observations, votes, strict=True)
     ]
@@ -114,9 +138,24 @@ async def record_event_changes(conn: asyncpg.Connection, now: float, changes: li
         async with conn.transaction():
             await conn.execute(
                 UPSERT_EVENT,
-                e.id, str(e.kind), str(e.status), e.region, ts(e.opened_at), ts(e.confirmed_at),
-                ts(e.updated_at), ts(e.closed_at), e.peak_pct_bad, e.current_pct_bad, e.max_affected,
-                len(e.affected_aircraft), str(e.severity), sorted(e.cells), geo, lon, lat, e.merged_into,
+                e.id,
+                str(e.kind),
+                str(e.status),
+                e.region,
+                ts(e.opened_at),
+                ts(e.confirmed_at),
+                ts(e.updated_at),
+                ts(e.closed_at),
+                e.peak_pct_bad,
+                e.current_pct_bad,
+                e.max_affected,
+                len(e.affected_aircraft),
+                str(e.severity),
+                sorted(e.cells),
+                geo,
+                lon,
+                lat,
+                e.merged_into,
             )
             await conn.execute(
                 """
@@ -124,7 +163,12 @@ async def record_event_changes(conn: asyncpg.Connection, now: float, changes: li
                 VALUES ($1, $2, $3, $4, $5, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($6), 4326)))
                 ON CONFLICT DO NOTHING
                 """,
-                e.id, ts(now), len(e.cells), len(e.affected_aircraft), e.current_pct_bad, geo,
+                e.id,
+                ts(now),
+                len(e.cells),
+                len(e.affected_aircraft),
+                e.current_pct_bad,
+                geo,
             )
             await conn.execute(
                 "INSERT INTO outbox (topic, payload) VALUES ($1, $2)",
