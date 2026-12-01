@@ -54,6 +54,13 @@ export interface LiveFrame {
   stats: LiveStats
 }
 
+export interface Region {
+  name: string
+  lat: number
+  lon: number
+  radius_nm: number
+}
+
 export interface Stats {
   events_total: number
   events_active: number
@@ -117,4 +124,10 @@ export function timeAgo(epochSeconds: number | null): string {
 export function duration(fromS: number, toS: number): string {
   const m = Math.max(0, Math.round((toS - fromS) / 60))
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`
+}
+
+export function formatCoords([lon, lat]: [number, number]): string {
+  const ns = lat >= 0 ? 'N' : 'S'
+  const ew = lon >= 0 ? 'E' : 'W'
+  return `${Math.abs(lat).toFixed(1)}°${ns}, ${Math.abs(lon).toFixed(1)}°${ew}`
 }

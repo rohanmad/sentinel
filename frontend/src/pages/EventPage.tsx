@@ -11,6 +11,7 @@ export default function EventPage() {
   const { id } = useParams()
   const [event, setEvent] = useState<StoredEvent | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
   const now = useNow()
 
   useEffect(() => {
@@ -71,6 +72,12 @@ export default function EventPage() {
         </div>
         <div className="event-chart">
           <h2>Timeline</h2>
+          {timeline.length >= 2 && (
+            <div className="chart-legend">
+              <span><i style={{ background: '#f85149' }} /> % aircraft degraded (left)</span>
+              <span><i style={{ background: '#58a6ff' }} /> aircraft affected (right)</span>
+            </div>
+          )}
           {timeline.length < 2 ? (
             <p className="muted small">Not enough snapshots yet.</p>
           ) : (
@@ -92,7 +99,16 @@ export default function EventPage() {
           </p>
           <div className="share">
             <input readOnly value={share} onFocus={(e) => e.target.select()} />
-            <button onClick={() => navigator.clipboard.writeText(share)}>Copy link</button>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard.writeText(share)
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1800)
+              }}
+            >
+              {copied ? 'Copied' : 'Copy link'}
+            </button>
           </div>
         </div>
       </div>

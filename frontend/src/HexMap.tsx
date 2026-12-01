@@ -5,41 +5,74 @@ import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import type { BBox, Cell, LiveEvent } from './api'
+import type { BBox, Cell, LiveEvent, Region } from './api'
 
 // MapLibre resolves its worker relative to its own module, which no longer exists once bundled.
 maplibregl.setWorkerUrl(workerUrl)
 
 const STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json'
 const MIN_AIRCRAFT = 3
+const METERS_PER_NM = 1852
 
 type RGBA = [number, number, number, number]
 
+export type HoverInfo =
+  | { kind: 'cell'; cell: Cell; event?: LiveEvent; x: number; y: number }
+  | { kind: 'event'; event: LiveEvent; x: number; y: number }
+
 function cellColor(c: Cell): RGBA {
-  if (c.total < MIN_AIRCRAFT) return [139, 148, 158, 40]
-  if (c.pct_bad > 10) return [248, 81, 73, 190]
-  if (c.pct_bad >= 2) return [210, 153, 34, 170]
-  return [46, 160, 67, 90]
+  if (c.total < MIN_AIRCRAFT) return [139, 148, 158, 45]
+  if (c.pct_bad > 10) return [248, 81, 73, 195]
+  if (c.pct_bad >= 2) return [210, 153, 34, 175]
+  return [46, 160, 67, 95]
 }
 
 interface Props {
   cells: Cell[]
   events?: LiveEvent[]
+  regions?: Region[]
+  showRegions?: boolean
   highlight?: string[]
+  selectedEventId?: string | null
+  selectedCellId?: string | null
   focus?: { center: [number, number]; zoom?: number; key: string } | null
   initialView?: { center: [number, number]; zoom: number }
   onBounds?: (b: BBox) => void
-  onSelectEvent?: (id: string) => void
-  onHover?: (c: Cell | null) => void
+  onSelectEvent?: (event: LiveEvent) => void
+  onSelectCell?: (cell: Cell) => void
+  onClearSelection?: () => void
+  onHover?: (info: HoverInfo | null) => void
 }
 
-export default function HexMap({ cells, events = [], highlight, focus, initialView, onBounds, onSelectEvent, onHover }: Props) {
+export default function HexMap({
+  cells,
+  events = [],
+  regions = [],
+  showRegions = false,
+  highlight,
+  selectedEventId,
+  selectedCellId,
+  focus,
+  initialView,
+  onBounds,
+  onSelectEvent,
+  onSelectCell,
+  onClearSelection,
+  onHover,
+}: Props) {
   const container = useRef<HTMLDivElement>(null)
   const map = useRef<maplibregl.Map | null>(null)
   const overlay = useRef<MapboxOverlay | null>(null)
-  const handlers = useRef({ onBounds, onSelectEvent, onHover })
+
+  const eventCells = useMemo(() => {
+    const ids = new Map<string, LiveEvent>()
+    for (const e of events) for (const c of e.cells) ids.set(c, e)
+    return ids
+  }, [events])
+
+  const handlers = useRef({ onBounds, onSelectEvent, onSelectCell, onClearSelection, onHover, eventCells })
   useLayoutEffect(() => {
-    handlers.current = { onBounds, onSelectEvent, onHover }
+    handlers.current = { onBounds, onSelectEvent, onSelectCell, onClearSelection, onHover, eventCells }
   })
 
   useEffect(() => {
@@ -52,7 +85,40 @@ export default function HexMap({ cells, events = [], highlight, focus, initialVi
       attributionControl: { compact: true, customAttribution: 'Aircraft data: adsb.fi, adsb.lol contributors (ODbL)' },
     })
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right')
-    const o = new MapboxOverlay({ interleaved: false, layers: [] })
+    const o = new MapboxOverlay({
+      interleaved: false,
+      layers: [],
+      onHover: (info) => {
+        const canvas = m.getCanvas()
+        if (!info.object || !info.layer) {
+          canvas.style.cursor = ''
+          handlers.current.onHover?.(null)
+          return
+        }
+        canvas.style.cursor = 'pointer'
+        if (info.layer.id === 'event-markers') {
+          handlers.current.onHover?.({ kind: 'event', event: info.object as LiveEvent, x: info.x, y: info.y })
+        } else if (info.layer.id === 'cells') {
+          const cell = info.object as Cell
+          const event = handlers.current.eventCells.get(cell.cell)
+          handlers.current.onHover?.({ kind: 'cell', cell, event, x: info.x, y: info.y })
+        }
+      },
+      onClick: (info) => {
+        if (!info.object || !info.layer) {
+          handlers.current.onClearSelection?.()
+          return
+        }
+        if (info.layer.id === 'event-markers') {
+          handlers.current.onSelectEvent?.(info.object as LiveEvent)
+        } else if (info.layer.id === 'cells') {
+          const cell = info.object as Cell
+          const event = handlers.current.eventCells.get(cell.cell)
+          if (event) handlers.current.onSelectEvent?.(event)
+          else handlers.current.onSelectCell?.(cell)
+        }
+      },
+    })
     m.addControl(o)
     const emit = () => {
       const b = m.getBounds()
@@ -78,14 +144,33 @@ export default function HexMap({ cells, events = [], highlight, focus, initialVi
     if (focus && map.current) map.current.flyTo({ center: focus.center, zoom: focus.zoom ?? 5.5, speed: 1.6 })
   }, [focus])
 
-  const eventCells = useMemo(() => {
-    const ids = new Map<string, LiveEvent>()
-    for (const e of events) for (const c of e.cells) ids.set(c, e)
-    return ids
-  }, [events])
+  const selectedCells = useMemo(() => {
+    if (selectedEventId) {
+      const ev = events.find((e) => e.id === selectedEventId)
+      return ev ? ev.cells : []
+    }
+    return selectedCellId ? [selectedCellId] : []
+  }, [events, selectedEventId, selectedCellId])
 
   useEffect(() => {
     const layers = [
+      ...(showRegions && regions.length > 0
+        ? [
+            new ScatterplotLayer<Region>({
+              id: 'monitored-regions',
+              data: regions,
+              getPosition: (r) => [r.lon, r.lat],
+              getRadius: (r) => r.radius_nm * METERS_PER_NM,
+              radiusUnits: 'meters',
+              filled: true,
+              stroked: true,
+              getFillColor: [88, 166, 255, 10],
+              getLineColor: [88, 166, 255, 65],
+              lineWidthMinPixels: 1,
+              pickable: false,
+            }),
+          ]
+        : []),
       new H3HexagonLayer<Cell>({
         id: 'cells',
         data: cells,
@@ -97,11 +182,6 @@ export default function HexMap({ cells, events = [], highlight, focus, initialVi
         extruded: false,
         stroked: true,
         pickable: true,
-        onHover: (info) => handlers.current.onHover?.((info.object as Cell) ?? null),
-        onClick: (info) => {
-          const e = info.object ? eventCells.get((info.object as Cell).cell) : undefined
-          if (e) handlers.current.onSelectEvent?.(e.id)
-        },
         updateTriggers: { getFillColor: [cells], getLineColor: [cells] },
       }),
       new H3HexagonLayer<string>({
@@ -110,26 +190,40 @@ export default function HexMap({ cells, events = [], highlight, focus, initialVi
         getHexagon: (c) => c,
         filled: false,
         stroked: true,
-        getLineColor: [255, 255, 255, 200],
+        getLineColor: [255, 255, 255, 190],
         getLineWidth: 1.5,
         lineWidthUnits: 'pixels',
       }),
+      ...(selectedCells.length > 0
+        ? [
+            new H3HexagonLayer<string>({
+              id: 'selected-outline',
+              data: selectedCells,
+              getHexagon: (c) => c,
+              filled: false,
+              stroked: true,
+              getLineColor: [88, 166, 255, 255],
+              getLineWidth: 3,
+              lineWidthUnits: 'pixels',
+            }),
+          ]
+        : []),
       new ScatterplotLayer<LiveEvent>({
         id: 'event-markers',
         data: events.filter((e) => e.centroid),
         getPosition: (e) => e.centroid!,
-        getRadius: 7,
+        getRadius: (e) => (e.id === selectedEventId ? 10 : 7),
         radiusUnits: 'pixels',
         getFillColor: (e) => (e.kind === 'spoofing' ? [188, 140, 255, 255] : [248, 81, 73, 255]),
-        getLineColor: [255, 255, 255, 255],
-        lineWidthMinPixels: 2,
+        getLineColor: (e) => (e.id === selectedEventId ? [88, 166, 255, 255] : [255, 255, 255, 255]),
+        lineWidthMinPixels: 2.5,
         stroked: true,
         pickable: true,
-        onClick: (info) => info.object && handlers.current.onSelectEvent?.((info.object as LiveEvent).id),
+        updateTriggers: { getRadius: [selectedEventId], getLineColor: [selectedEventId] },
       }),
     ]
     overlay.current?.setProps({ layers })
-  }, [cells, events, eventCells, highlight])
+  }, [cells, events, eventCells, highlight, regions, showRegions, selectedCells, selectedEventId])
 
   return <div ref={container} className="map" />
 }
