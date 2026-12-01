@@ -36,12 +36,14 @@ class DetectionSettings(BaseSettings):
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="SENTINEL_", env_file=".env", extra="ignore")
 
-    database_url: str = "postgresql://sentinel:sentinel@localhost:5432/sentinel"
+    database_url: str = "postgresql://sentinel:sentinel@localhost:5433/sentinel"
     redis_url: str = "redis://localhost:6379/0"
 
-    adsb_base_url: str = "https://api.adsb.lol"
+    # Comma-separated keys of sentinel.sources.readsb.SOURCES.
+    sources: str = "adsb.fi"
     poll_interval_seconds: float = 30.0
-    max_requests_per_second: float = 0.5
+    # Caps every source's request rate below its default when set.
+    max_requests_per_second: float | None = None
     user_agent: str = "sentinel-gnss-monitor/0.1 (+https://github.com/rohanmad/sentinel)"
     regions: str = "default"
 

@@ -55,8 +55,9 @@ def frame_for(snapshot: dict, bbox: BBox | None) -> bytes:
 class LiveHub:
     """One Redis subscription per API process, fanned out to WebSocket clients by viewport."""
 
-    def __init__(self, redis: aioredis.Redis):
+    def __init__(self, redis: aioredis.Redis, pubsub_redis: aioredis.Redis):
         self.redis = redis
+        self.pubsub_redis = pubsub_redis
         self.clients: set[Client] = set()
         self._task: asyncio.Task | None = None
 
@@ -72,7 +73,7 @@ class LiveHub:
     async def _run(self) -> None:
         while True:
             try:
-                pubsub = self.redis.pubsub()
+                pubsub = self.pubsub_redis.pubsub()
                 await pubsub.subscribe(LIVE_CHANNEL)
                 async for msg in pubsub.listen():
                     if msg["type"] != "message":

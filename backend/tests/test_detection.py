@@ -8,7 +8,7 @@ from sentinel.detection.aggregator import CellAggregator, pct_bad
 from sentinel.detection.events import Change, EventDetector, connected_components
 from sentinel.detection.tracker import AircraftTracker, Vote
 from sentinel.models import CellStat, EventKind, EventStatus, Observation
-from sentinel.sources.adsblol import parse_response
+from sentinel.sources.readsb import parse_response
 
 
 def obs(hx="abc123", ts=1000.0, lat=55.0, lon=20.0, nic=8, nac_p=10, pos_type="adsb_icao", **kw):
@@ -161,7 +161,7 @@ class TestEvents:
         assert len(comps) == 2
 
 
-def test_parse_adsblol_payload():
+def test_parse_adsblol_payload_with_ms_clock():
     payload = {
         "now": 1_800_000_000_000,
         "ac": [
@@ -171,10 +171,21 @@ def test_parse_adsblol_payload():
             {"hex": "nopos"},
         ],
     }
-    out = parse_response(payload)
+    out = parse_response(payload, "adsb.lol")
     assert len(out) == 2
     assert out[0].hex == "abc123" and out[0].ts == 1_799_999_998.5 and out[0].flight == "BTI762"
     assert out[1].on_ground and out[1].alt_baro is None
+
+
+def test_parse_adsbfi_payload_with_seconds_clock():
+    payload = {"now": 1_800_000_000.0, "aircraft": [
+        {"hex": "4cadf0", "type": "adsb_icao", "lat": 55.5, "lon": 12.8, "alt_baro": 5800, "nic": 8,
+         "nac_p": 11, "seen_pos": 0.5, "gpsOkBefore": 1_799_999_000.0},
+    ]}
+    (o,) = parse_response(payload, "adsb.fi")
+    assert o.ts == 1_799_999_999.5
+    assert o.gps_ok_before == 1_799_999_000.0
+    assert o.source == "adsb.fi"
 
 
 class TestEndToEnd:

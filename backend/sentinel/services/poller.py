@@ -11,8 +11,9 @@ import redis.asyncio as aioredis
 
 from sentinel import metrics
 from sentinel.config import Settings
-from sentinel.sources.adsblol import SOURCE, AdsbLolClient, RateLimiter
+from sentinel.sources.readsb import SOURCES, RateLimiter, ReadsbClient, SourceSpec
 from sentinel.sources.regions import Region, load_regions
+from sentinel.storage.redis import connect
 
 log = logging.getLogger("sentinel.poller")
 
@@ -26,7 +27,7 @@ class RegionSchedule:
     def __init__(self, region: Region, interval: float):
         self.region = region
         self.interval = interval
-        self.next_at = time.monotonic() + random.uniform(0, interval)
+        self.next_at = time.monotonic() + random.uniform(0, min(interval, 30))
         self.failures = 0
 
     def succeeded(self) -> None:
@@ -39,15 +40,15 @@ class RegionSchedule:
         self.next_at = time.monotonic() + backoff * random.uniform(0.8, 1.2)
 
 
-async def poll_forever(settings: Settings) -> None:
-    regions = load_regions(settings.regions)
-    redis = aioredis.from_url(settings.redis_url)
-    limiter = RateLimiter(settings.max_requests_per_second)
-    client = AdsbLolClient(settings.adsb_base_url, settings.user_agent, limiter)
-    # Never ask for a region more often than the shared rate limit can serve every region.
-    interval = max(settings.poll_interval_seconds, len(regions) / settings.max_requests_per_second)
+async def poll_source(spec: SourceSpec, regions: tuple[Region, ...], settings: Settings, redis: aioredis.Redis) -> None:
+    rate = spec.requests_per_second
+    if settings.max_requests_per_second:
+        rate = min(rate, settings.max_requests_per_second)
+    client = ReadsbClient(spec, settings.user_agent, RateLimiter(rate))
+    # Never schedule a region more often than the source's rate limit can serve every region.
+    interval = max(settings.poll_interval_seconds, len(regions) / rate)
     schedules = [RegionSchedule(r, interval) for r in regions]
-    log.info("polling %d regions every %.0fs", len(regions), interval)
+    log.info("%s: polling %d regions every %.0fs (%.3f req/s)", spec.name, len(regions), interval, rate)
 
     async def poll(sched: RegionSchedule) -> None:
         t0 = time.perf_counter()
@@ -55,25 +56,26 @@ async def poll_forever(settings: Settings) -> None:
             payload = await client.fetch_region(sched.region)
         except httpx.HTTPStatusError as exc:
             code = exc.response.status_code
-            metrics.POLL_REQUESTS.labels(SOURCE, str(code)).inc()
-            log.warning("%s: HTTP %s", sched.region.name, code)
+            metrics.POLL_REQUESTS.labels(spec.name, str(code)).inc()
+            log.warning("%s %s: HTTP %s", spec.name, sched.region.name, code)
             sched.failed()
             if code == 429:
+                pause = float(exc.response.headers.get("retry-after", 60) or 60)
                 for s in schedules:
-                    s.next_at = max(s.next_at, time.monotonic() + 60)
+                    s.next_at = max(s.next_at, time.monotonic() + pause)
             return
         except (httpx.HTTPError, ValueError) as exc:
-            metrics.POLL_REQUESTS.labels(SOURCE, "error").inc()
-            log.warning("%s: %s", sched.region.name, exc)
+            metrics.POLL_REQUESTS.labels(spec.name, "error").inc()
+            log.warning("%s %s: %r", spec.name, sched.region.name, exc)
             sched.failed()
             return
-        metrics.POLL_LATENCY.labels(SOURCE).observe(time.perf_counter() - t0)
-        metrics.POLL_REQUESTS.labels(SOURCE, "200").inc()
-        aircraft = payload.get("ac") or []
+        metrics.POLL_LATENCY.labels(spec.name).observe(time.perf_counter() - t0)
+        metrics.POLL_REQUESTS.labels(spec.name, "200").inc()
+        aircraft = payload.get("ac") or payload.get("aircraft") or []
         metrics.AIRCRAFT_PER_POLL.observe(len(aircraft))
         await redis.xadd(
             RAW_STREAM,
-            {"source": SOURCE, "region": sched.region.name, "payload": orjson.dumps(payload)},
+            {"source": spec.name, "region": sched.region.name, "payload": orjson.dumps(payload)},
             maxlen=STREAM_MAXLEN,
             approximate=True,
         )
@@ -88,4 +90,16 @@ async def poll_forever(settings: Settings) -> None:
             await poll(due)
     finally:
         await client.close()
+
+
+async def poll_forever(settings: Settings) -> None:
+    regions = load_regions(settings.regions)
+    names = [s.strip() for s in settings.sources.split(",") if s.strip()]
+    unknown = [n for n in names if n not in SOURCES]
+    if unknown:
+        raise SystemExit(f"unknown sources: {unknown}; choose from {sorted(SOURCES)}")
+    redis = connect(settings.redis_url)
+    try:
+        await asyncio.gather(*(poll_source(SOURCES[n], regions, settings, redis) for n in names))
+    finally:
         await redis.aclose()

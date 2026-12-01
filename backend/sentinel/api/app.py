@@ -3,7 +3,6 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 
 import httpx
-import redis.asyncio as aioredis
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -14,6 +13,7 @@ from sentinel.api.live import LiveHub
 from sentinel.api.routes import router
 from sentinel.config import Settings, get_settings
 from sentinel.storage.db import create_pool
+from sentinel.storage.redis import connect
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -23,9 +23,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         app.state.settings = settings
         app.state.pool = await create_pool(settings.database_url, max_size=20)
-        app.state.redis = aioredis.from_url(settings.redis_url)
+        app.state.redis = connect(settings.redis_url)
+        app.state.pubsub_redis = connect(settings.redis_url, blocking_reads=True)
         app.state.http = httpx.AsyncClient(timeout=10, headers={"User-Agent": settings.user_agent})
-        app.state.hub = LiveHub(app.state.redis)
+        app.state.hub = LiveHub(app.state.redis, app.state.pubsub_redis)
         await app.state.hub.start()
         try:
             yield
@@ -33,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.hub.stop()
             await app.state.http.aclose()
             await app.state.redis.aclose()
+            await app.state.pubsub_redis.aclose()
             await app.state.pool.close()
 
     app = FastAPI(

@@ -15,10 +15,11 @@ from sentinel.detection.processor import Processor, TickResult
 from sentinel.detection.tracker import Vote
 from sentinel.models import EventKind, Observation, SpoofReport
 from sentinel.services.poller import RAW_STREAM
-from sentinel.sources.adsblol import parse_response
+from sentinel.sources.readsb import parse_response
 from sentinel.sources.regions import load_regions
 from sentinel.storage import repository as repo
 from sentinel.storage.db import create_pool
+from sentinel.storage.redis import connect
 
 log = logging.getLogger("sentinel.processor")
 
@@ -78,7 +79,7 @@ class ProcessorService:
         return Processor(self.det, regions)
 
     async def run(self) -> None:
-        redis = aioredis.from_url(self.settings.redis_url)
+        redis = connect(self.settings.redis_url)
         pool = await create_pool(self.settings.database_url)
         try:
             await redis.xgroup_create(RAW_STREAM, GROUP, id="0", mkstream=True)
@@ -90,7 +91,7 @@ class ProcessorService:
         stream_id = "0"  # first drain anything delivered to us before a restart
         try:
             while True:
-                block = max(1, int((next_tick - time.time()) * 1000))
+                block = min(5000, max(1, int((next_tick - time.time()) * 1000)))
                 resp = await redis.xreadgroup(
                     GROUP, self.consumer, {RAW_STREAM: stream_id}, count=50, block=block
                 )
