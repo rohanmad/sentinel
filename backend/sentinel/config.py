@@ -44,7 +44,8 @@ class Settings(BaseSettings):
     poll_interval_seconds: float = 30.0
     # Caps every source's request rate below its default when set.
     max_requests_per_second: float | None = None
-    user_agent: str = "sentinel-gnss-monitor/0.1 (+https://github.com/rohanmad/sentinel)"
+    # Feed operators ask for a contact; deployments should append a URL or email.
+    user_agent: str = "sentinel-gnss-monitor/0.1"
     regions: str = "default"
 
     tick_seconds: float = 30.0

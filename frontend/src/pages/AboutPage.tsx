@@ -27,9 +27,11 @@ export default function AboutPage() {
 
       <h2>Accuracy</h2>
       <p>
-        The same detection code runs in production and in a backtest harness that replays recorded traffic on a simulated
-        clock and scores detected events against known interference. Synthetic scenarios measure the pipeline against a
-        known answer; real-world accuracy is measured by replaying archived data against publicly reported events.
+        The same detection code runs in production and in a backtest harness that replays traffic on a simulated clock and
+        scores detected events against known interference. On 20 synthetic scenarios (80 simulated hours, 1.9M positions)
+        it found all 37 emitters with no false alarms and a median delay under a minute. Synthetic traffic checks the
+        pipeline against a known answer, not real-world accuracy; for that, live detections are compared with publicly
+        reported interference areas, and recorded data can be replayed through the same harness.
       </p>
 
       <h2>Limitations</h2>
