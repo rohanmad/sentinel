@@ -41,8 +41,7 @@ class CellAggregator:
             entry[2] += 1
 
     def add_spoof(self, r: SpoofReport) -> None:
-        # Attribute to the last trusted position: the destination of the jump is the false one.
-        self.spoofs.setdefault(self.cell_for(r.from_lat, r.from_lon), {})[r.hex] = r.ts
+        self.spoofs.setdefault(self.cell_for(*r.true_position), {})[r.hex] = r.ts
 
     def expire(self, now: float) -> None:
         cutoff = now - self.window

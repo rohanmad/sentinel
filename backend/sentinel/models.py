@@ -73,6 +73,14 @@ class SpoofReport:
     to_lon: float
     implied_speed_kt: float
     jump_nm: float
+    recovery: bool = False
+
+    @property
+    def true_position(self) -> tuple[float, float]:
+        """Onset jumps start at the real position; recovery jumps end at it."""
+        if self.recovery:
+            return self.to_lat, self.to_lon
+        return self.from_lat, self.from_lon
 
 
 @dataclass

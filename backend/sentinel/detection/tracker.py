@@ -27,7 +27,7 @@ class AircraftState:
     last_lat: float | None = None
     last_lon: float | None = None
     last_pos_ts: float | None = None
-    spoofed_until: float | None = None
+    spoofed_since: float | None = None
 
 
 @dataclass(slots=True)
@@ -60,8 +60,15 @@ class AircraftTracker:
         own_gnss = o.pos_type in OWN_GNSS_TYPES
         spoof = self._check_spoof(st, o) if own_gnss else None
         if spoof is not None:
-            st.spoofed_until = o.ts + self.s.onset_window_seconds
-        if st.spoofed_until is not None and o.ts < st.spoofed_until:
+            if st.spoofed_since is None:
+                st.spoofed_since = o.ts
+            else:
+                # A second jump returns the aircraft to its true track: the destination is the real position.
+                spoof.recovery = True
+                st.spoofed_since = None
+        elif st.spoofed_since is not None and o.ts - st.spoofed_since > self.s.spoof_max_duration_seconds:
+            st.spoofed_since = None
+        if st.spoofed_since is not None:
             # Positions after a spoofing jump may be false; don't let them vote in the cells they claim.
             return Classification(Vote.NONE, spoof)
 

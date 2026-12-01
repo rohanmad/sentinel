@@ -30,6 +30,7 @@ class DetectionSettings(BaseSettings):
     spoof_max_speed_kt: float = 1200.0
     spoof_min_jump_nm: float = 5.0
     spoof_min_aircraft: int = 2
+    spoof_max_duration_seconds: int = 2 * 3600
 
 
 class Settings(BaseSettings):
@@ -52,6 +53,8 @@ class Settings(BaseSettings):
 
     notifier_poll_seconds: float = 2.0
     notifier_max_attempts: int = 6
+    allow_private_webhooks: bool = False
+    public_url: str = "http://localhost:8080"
 
     metrics_port: int = 0
 

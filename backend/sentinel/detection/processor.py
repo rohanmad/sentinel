@@ -16,6 +16,7 @@ from sentinel.sources.regions import Region, nearest_region
 @dataclass(slots=True)
 class IngestResult:
     accepted: list[Observation] = field(default_factory=list)
+    votes: list[Vote] = field(default_factory=list)
     spoofs: list[SpoofReport] = field(default_factory=list)
     duplicates: int = 0
     good: int = 0
@@ -52,6 +53,7 @@ class Processor:
                 result.duplicates += 1
                 continue
             result.accepted.append(o)
+            result.votes.append(c.vote)
             if c.vote == Vote.GOOD:
                 result.good += 1
             elif c.vote == Vote.BAD:
