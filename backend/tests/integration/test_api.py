@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import time
+from datetime import UTC, datetime
+
 import httpx
 import pytest
 
@@ -89,6 +92,41 @@ async def test_events_listing_detail_and_bbox(client, pool):
     assert detail["cells"]
     assert (await client.get("/api/events/nope")).status_code == 404
     assert (await client.get("/api/events", params={"bbox": "1,2,3"})).status_code == 422
+
+
+async def test_event_aircraft_and_spoofs_are_scoped_to_the_zone(client, pool):
+    await record(pool, make_event("evt_z", 54.7, 20.5, pct_bad=33.3))
+    now = time.time()
+    # (hex, lat, lon, vote): two aircraft inside the zone, one far away.
+    positions = [
+        ("3c0001", 54.7, 20.5, 2),
+        ("3c0002", 54.7, 20.6, 1),
+        ("3c0003", 26.5, 52.0, 2),
+    ]
+    spoofs = [
+        ("3c0001", 54.7, 20.5, 54.8, 20.6),  # inside the zone
+        ("3c0009", 26.5, 52.0, 26.6, 52.1),  # far away
+    ]
+    async with pool.acquire() as conn:
+        await conn.executemany(
+            "INSERT INTO positions (time, hex, lat, lon, on_ground, pos_type, source, vote, nic) "
+            "VALUES ($1, $2, $3, $4, false, 'adsb_icao', 'adsb.fi', $5, 8)",
+            [(datetime.fromtimestamp(now - 60, UTC), h, la, lo, v) for h, la, lo, v in positions],
+        )
+        await conn.executemany(
+            "INSERT INTO spoof_reports (time, hex, from_lat, from_lon, to_lat, to_lon, implied_speed_kt, jump_nm) "
+            "VALUES ($1, $2, $3, $4, $5, $6, 1500, 40)",
+            [(datetime.fromtimestamp(now - 60, UTC), h, *rest) for h, *rest in spoofs],
+        )
+
+    aircraft = (await client.get("/api/events/evt_z/aircraft")).json()
+    assert [a["hex"] for a in aircraft] == ["3c0001", "3c0002"]  # most degraded first
+    assert aircraft[0]["degraded_reports"] == 1 and aircraft[1]["degraded_reports"] == 0
+
+    jumps = (await client.get("/api/events/evt_z/spoofs")).json()
+    assert [j["hex"] for j in jumps] == ["3c0001"]
+    assert (await client.get("/api/events/nope/aircraft")).status_code == 404
+    assert (await client.get("/api/events/nope/spoofs")).status_code == 404
 
 
 async def test_rate_limit(settings, pool, redis_client):

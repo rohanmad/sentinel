@@ -64,7 +64,7 @@ def database_url() -> str:
     return url
 
 
-TABLES = "users, areas, alert_rules, outbox, notifications, events, event_snapshots, cell_stats, positions"
+TABLES = "users, areas, alert_rules, outbox, notifications, events, event_snapshots, cell_stats, positions, spoof_reports"
 
 
 @pytest.fixture

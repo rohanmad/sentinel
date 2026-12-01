@@ -1,6 +1,6 @@
 import { MapboxOverlay } from '@deck.gl/mapbox'
 import { H3HexagonLayer } from '@deck.gl/geo-layers'
-import { ScatterplotLayer } from '@deck.gl/layers'
+import { LineLayer, ScatterplotLayer } from '@deck.gl/layers'
 import * as maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
@@ -15,6 +15,23 @@ const MIN_AIRCRAFT = 3
 const METERS_PER_NM = 1852
 
 type RGBA = [number, number, number, number]
+
+/** A line drawn over the map, e.g. an aircraft's flight path segment or a position jump. */
+export interface MapLine {
+  id: string
+  from: [number, number]
+  to: [number, number]
+  color: RGBA
+  width?: number
+}
+
+/** A marker drawn over the map, e.g. a flight's current position or where its GPS degraded. */
+export interface MapPoint {
+  id: string
+  position: [number, number]
+  color: RGBA
+  radius?: number
+}
 
 export type HoverInfo =
   | { kind: 'cell'; cell: Cell; event?: LiveEvent; x: number; y: number }
@@ -32,6 +49,8 @@ interface Props {
   events?: LiveEvent[]
   regions?: Region[]
   showRegions?: boolean
+  lines?: MapLine[]
+  points?: MapPoint[]
   highlight?: string[]
   selectedEventId?: string | null
   selectedCellId?: string | null
@@ -49,6 +68,8 @@ export default function HexMap({
   events = [],
   regions = [],
   showRegions = false,
+  lines = [],
+  points = [],
   highlight,
   selectedEventId,
   selectedCellId,
@@ -184,6 +205,28 @@ export default function HexMap({
         pickable: true,
         updateTriggers: { getFillColor: [cells], getLineColor: [cells] },
       }),
+      new LineLayer<MapLine>({
+        id: 'overlay-lines',
+        data: lines,
+        getSourcePosition: (l) => l.from,
+        getTargetPosition: (l) => l.to,
+        getColor: (l) => l.color,
+        getWidth: (l) => l.width ?? 3,
+        widthUnits: 'pixels',
+        pickable: false,
+      }),
+      new ScatterplotLayer<MapPoint>({
+        id: 'overlay-points',
+        data: points,
+        getPosition: (p) => p.position,
+        getFillColor: (p) => p.color,
+        getLineColor: [255, 255, 255, 255],
+        getRadius: (p) => p.radius ?? 5,
+        radiusUnits: 'pixels',
+        stroked: true,
+        lineWidthMinPixels: 1.5,
+        pickable: false,
+      }),
       new H3HexagonLayer<string>({
         id: 'event-outline',
         data: highlight ?? [...eventCells.keys()],
@@ -223,7 +266,7 @@ export default function HexMap({
       }),
     ]
     overlay.current?.setProps({ layers })
-  }, [cells, events, eventCells, highlight, regions, showRegions, selectedCells, selectedEventId])
+  }, [cells, events, eventCells, highlight, regions, showRegions, selectedCells, selectedEventId, lines, points])
 
   return <div ref={container} className="map" />
 }

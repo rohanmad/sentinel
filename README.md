@@ -135,6 +135,8 @@ Interactive docs: `http://localhost:8080/api/docs`.
 | `GET /api/cells?bbox=w,s,e,n[&at=ISO]` | Live (or historical) cell statistics |
 | `GET /api/events?status=&kind=&bbox=&since=` | Events, filterable by area and time |
 | `GET /api/events/{id}` | Event detail with footprint and timeline |
+| `GET /api/events/{id}/aircraft` | Aircraft seen in the event's zones while it was active, most degraded first |
+| `GET /api/events/{id}/spoofs` | Position jumps inside the event's zones |
 | `GET /api/timeline?hours=` | Interference over time |
 | `GET /api/aircraft/{hex}/track` | One aircraft's recent positions and integrity |
 | `WS /ws/live` | Live snapshots; send `{"bbox": [w,s,e,n]}` to filter |

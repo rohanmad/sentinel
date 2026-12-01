@@ -54,6 +54,44 @@ export interface LiveFrame {
   stats: LiveStats
 }
 
+export interface EventAircraft {
+  hex: string
+  flight: string | null
+  alt_baro: number | null
+  nic: number | null
+  nac_p: number | null
+  pos_type: string
+  lat: number
+  lon: number
+  reports: number
+  degraded_reports: number
+  first_degraded: string | null
+  last_seen: string
+}
+
+export interface SpoofJump {
+  time: string
+  hex: string
+  from_lat: number
+  from_lon: number
+  to_lat: number
+  to_lon: number
+  implied_speed_kt: number
+  jump_nm: number
+}
+
+export interface TrackPoint {
+  time: string
+  lat: number
+  lon: number
+  alt_baro: number | null
+  nic: number | null
+  nac_p: number | null
+  pos_type: string
+  vote: number
+  flight: string | null
+}
+
 export interface Region {
   name: string
   lat: number

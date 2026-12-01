@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import asyncpg
+import h3
 import httpx
 import orjson
 import redis.asyncio as aioredis
@@ -209,6 +210,110 @@ async def query_event(pool: asyncpg.Pool, event_id: str) -> dict:
         for s in snaps
     ]
     return d
+
+
+async def event_zone(pool: asyncpg.Pool, event_id: str):
+    """The event's H3 cells, a padded lon/lat box around them, and the window it was active in."""
+    row = await pool.fetchrow(
+        "SELECT cells, opened_at, closed_at FROM events WHERE id = $1 AND status <> 'pending'", event_id
+    )
+    if row is None:
+        raise HTTPException(404, "event not found")
+    cells = set(row["cells"])
+    res = h3.get_resolution(next(iter(cells))) if cells else 4
+    centers = [h3.cell_to_latlng(c) for c in cells] or [(0.0, 0.0)]
+    lats, lons = [p[0] for p in centers], [p[1] for p in centers]
+    pad = 0.5  # degrees; cell membership is checked exactly afterwards
+    box = (min(lons) - pad, min(lats) - pad, max(lons) + pad, max(lats) + pad)
+    start = row["opened_at"] - timedelta(minutes=1)
+    end = (row["closed_at"] or datetime.now(UTC)) + timedelta(minutes=1)
+    return cells, res, box, start, end
+
+
+@router.get("/events/{event_id}/aircraft")
+async def event_aircraft(event_id: str, pool: asyncpg.Pool = Depends(get_pool)):
+    """Aircraft seen inside the event's zones while it was active, most-degraded first."""
+    cells, res, box, start, end = await event_zone(pool, event_id)
+    # Aircraft count if any of their reports fell inside the zone, not only their latest one.
+    reports = await pool.fetch(
+        """
+        SELECT hex, time, lat, lon, vote FROM positions
+        WHERE time BETWEEN $1 AND $2 AND lon BETWEEN $3 AND $4 AND lat BETWEEN $5 AND $6
+        """,
+        start,
+        end,
+        box[0],
+        box[2],
+        box[1],
+        box[3],
+    )
+    seen: dict[str, dict] = {}
+    for r in reports:
+        if h3.latlng_to_cell(r["lat"], r["lon"], res) not in cells:
+            continue
+        s = seen.setdefault(
+            r["hex"], {"reports": 0, "degraded_reports": 0, "first_degraded": None, "last_seen": None}
+        )
+        s["reports"] += 1
+        s["last_seen"] = max(filter(None, [s["last_seen"], r["time"]]))
+        if r["vote"] == 2:
+            s["degraded_reports"] += 1
+            s["first_degraded"] = min(filter(None, [s["first_degraded"], r["time"]]))
+    if not seen:
+        return []
+    latest = await pool.fetch(
+        """
+        SELECT DISTINCT ON (hex) hex, flight, alt_baro, nic, nac_p, pos_type, lat, lon
+        FROM positions WHERE hex = ANY($1) AND time BETWEEN $2 AND $3
+        ORDER BY hex, time DESC
+        """,
+        list(seen),
+        start,
+        end,
+    )
+    out = []
+    for r in latest:
+        d = {**dict(r), **seen[r["hex"]]}
+        for k in ("last_seen", "first_degraded"):
+            if d[k] is not None:
+                d[k] = d[k].isoformat()
+        out.append(d)
+    out.sort(key=lambda d: (-d["degraded_reports"], -datetime.fromisoformat(d["last_seen"]).timestamp()))
+    return out[:200]
+
+
+@router.get("/events/{event_id}/spoofs")
+async def event_spoofs(event_id: str, pool: asyncpg.Pool = Depends(get_pool)):
+    """Position jumps inside the event's zones: the fake (reported) and true positions for each."""
+    cells, res, box, start, end = await event_zone(pool, event_id)
+    rows = await pool.fetch(
+        """
+        SELECT time, hex, from_lat, from_lon, to_lat, to_lon, implied_speed_kt, jump_nm
+        FROM spoof_reports
+        WHERE time BETWEEN $1 AND $2
+          AND ((from_lon BETWEEN $3 AND $4 AND from_lat BETWEEN $5 AND $6)
+            OR (to_lon BETWEEN $3 AND $4 AND to_lat BETWEEN $5 AND $6))
+        ORDER BY time DESC
+        LIMIT 500
+        """,
+        start,
+        end,
+        box[0],
+        box[2],
+        box[1],
+        box[3],
+    )
+    out = []
+    for r in rows:
+        in_zone = any(
+            h3.latlng_to_cell(lat, lon, res) in cells
+            for lat, lon in ((r["from_lat"], r["from_lon"]), (r["to_lat"], r["to_lon"]))
+        )
+        if in_zone:
+            d = dict(r)
+            d["time"] = d["time"].isoformat()
+            out.append(d)
+    return out[:200]
 
 
 @router.get("/timeline")

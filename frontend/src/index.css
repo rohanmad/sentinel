@@ -117,6 +117,23 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .inspector-stats b { font-size: 14px; font-variant-numeric: tabular-nums; }
 .inspector-actions { display: flex; align-items: center; gap: 12px; }
 
+.legend i.outline-white { border: 2px solid #fff; background: transparent; }
+.map-caption { margin: 8px 0 0; }
+
+.milestones { list-style: none; margin: 4px 0 14px; padding: 0 0 0 6px; border-left: 1px solid var(--border); }
+.milestones li { position: relative; padding: 0 0 10px 16px; font-size: 13px; color: var(--text); }
+.milestones .ms-dot { position: absolute; left: -5px; top: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+.milestones li:last-child .ms-dot { background: var(--muted); }
+.milestones .label { display: inline-block; min-width: 92px; margin-right: 6px; }
+
+.detail-card { margin-top: 24px; }
+.detail-card h2 { margin: 0 0 6px; }
+.table-scroll { overflow-x: auto; max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+.aircraft-table { min-width: 680px; }
+.aircraft-table th { position: sticky; top: 0; background: var(--panel); z-index: 1; }
+.aircraft-table tr.selected td { background: #1c2330; }
+.aircraft-table td, .aircraft-table th { white-space: nowrap; }
+
 .chart-legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
 .chart-legend span { display: flex; align-items: center; gap: 6px; }
 .chart-legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
