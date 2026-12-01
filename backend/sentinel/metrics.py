@@ -1,4 +1,14 @@
-from prometheus_client import Counter, Gauge, Histogram, start_http_server
+import os
+
+from prometheus_client import (
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
+    generate_latest,
+    multiprocess,
+    start_http_server,
+)
 
 POLL_REQUESTS = Counter("sentinel_poll_requests_total", "Upstream poll requests", ["source", "status"])
 POLL_LATENCY = Histogram("sentinel_poll_latency_seconds", "Upstream request latency", ["source"])
@@ -32,10 +42,26 @@ NOTIFICATION_LATENCY = Histogram(
     buckets=(0.5, 1, 2, 5, 10, 30, 60, 300),
 )
 
-WS_CLIENTS = Gauge("sentinel_ws_clients", "Connected WebSocket clients")
+WS_CLIENTS = Gauge("sentinel_ws_clients", "Connected WebSocket clients", multiprocess_mode="livesum")
 WS_MESSAGES = Counter("sentinel_ws_messages_total", "Messages sent to WebSocket clients")
+CACHE = Counter("sentinel_api_cache_total", "API response cache lookups", ["family", "result"])
+HTTP_REQUESTS = Histogram(
+    "sentinel_http_request_duration_seconds",
+    "API request latency",
+    ["method", "route", "status"],
+    buckets=(0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5),
+)
 
 
 def serve(port: int) -> None:
     if port:
         start_http_server(port)
+
+
+def render() -> bytes:
+    """Exposition for this process, or for all API workers when running under multiprocess mode."""
+    if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+        registry = CollectorRegistry()
+        multiprocess.MultiProcessCollector(registry)
+        return generate_latest(registry)
+    return generate_latest()

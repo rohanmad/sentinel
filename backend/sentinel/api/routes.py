@@ -6,20 +6,26 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import asyncpg
-import h3
 import httpx
 import orjson
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from sentinel.api.cache import cached_json, json_response
 from sentinel.api.deps import current_user, get_app_settings, get_pool, get_redis, hash_key
+from sentinel.api.live import in_bbox
 from sentinel.api.schemas import AccountCreate, AlertRuleCreate, AreaCreate
 from sentinel.api.targets import TargetError, validate_target
 from sentinel.config import Settings
-from sentinel.services.processor import LIVE_CELLS_KEY, LIVE_STATS_KEY
+from sentinel.services.processor import LIVE_STATS_KEY
 from sentinel.sources.regions import load_regions
 
 router = APIRouter(prefix="/api")
+
+# Seconds. Events change at most once per processor tick (30 s); stats and timeline move more slowly.
+EVENTS_TTL = 5
+STATS_TTL = 15
+TIMELINE_TTL = 60
 
 EVENT_COLUMNS = """
     id, kind, status, severity, region, opened_at, confirmed_at, updated_at, closed_at,
@@ -39,13 +45,6 @@ def parse_bbox(bbox: str | None) -> tuple[float, float, float, float] | None:
     if not (-180 <= w <= 180 and -180 <= e <= 180 and -90 <= s <= n <= 90):
         raise HTTPException(422, "bbox out of range")
     return w, s, e, n
-
-
-def in_bbox(lat: float, lon: float, bbox: tuple[float, float, float, float]) -> bool:
-    w, s, e, n = bbox
-    if not s <= lat <= n:
-        return False
-    return w <= lon <= e if w <= e else (lon >= w or lon <= e)
 
 
 def event_dict(row: asyncpg.Record) -> dict:
@@ -71,6 +70,10 @@ async def health(pool: asyncpg.Pool = Depends(get_pool), redis: aioredis.Redis =
 
 @router.get("/stats")
 async def stats(pool: asyncpg.Pool = Depends(get_pool), redis: aioredis.Redis = Depends(get_redis)):
+    return await cached_json(redis, "cache:stats", STATS_TTL, lambda: query_stats(pool, redis))
+
+
+async def query_stats(pool: asyncpg.Pool, redis: aioredis.Redis) -> dict:
     live = await redis.get(LIVE_STATS_KEY)
     row = await pool.fetchrow(
         """
@@ -100,17 +103,15 @@ async def regions(settings: Settings = Depends(get_app_settings)):
 
 @router.get("/cells")
 async def cells(
+    request: Request,
     bbox: str | None = None,
     at: datetime | None = Query(default=None, description="ISO time for historical cells; omit for live"),
     pool: asyncpg.Pool = Depends(get_pool),
-    redis: aioredis.Redis = Depends(get_redis),
 ):
     box = parse_bbox(bbox)
     if at is None:
-        raw = await redis.get(LIVE_CELLS_KEY)
-        data = orjson.loads(raw) if raw else {"at": None, "resolution": None, "cells": []}
-        items = data["cells"]
-        snapshot_at = data["at"]
+        snapshot = await request.app.state.hub.latest()
+        items, snapshot_at = snapshot["cells"], snapshot["at"]
     else:
         rows = await pool.fetch(
             """
@@ -118,18 +119,19 @@ async def cells(
                 SELECT max(time) AS time FROM cell_stats
                 WHERE time <= $1 AND time > $1 - interval '5 minutes'
             )
-            SELECT cell, total, bad, round(pct_bad::numeric, 2)::float8 AS pct_bad, spoofed, cell_stats.time
+            SELECT cell, total, bad, round(pct_bad::numeric, 2)::float8 AS pct_bad, spoofed
             FROM cell_stats, t WHERE cell_stats.time = t.time
             """,
             at,
         )
         items = [dict(r) for r in rows]
-        snapshot_at = rows[0]["time"].timestamp() if rows else None
-        for it in items:
-            it.pop("time")
+        snapshot_at = await pool.fetchval(
+            "SELECT extract(epoch FROM max(time)) FROM cell_stats WHERE time <= $1 AND time > $1 - interval '5 minutes'",
+            at,
+        )
     if box:
-        items = [c for c in items if in_bbox(*h3.cell_to_latlng(c["cell"]), box)]
-    return {"at": snapshot_at, "count": len(items), "cells": items}
+        items = [c for c in items if in_bbox(c["cell"], box)]
+    return json_response(orjson.dumps({"at": snapshot_at, "count": len(items), "cells": items}))
 
 
 @router.get("/events")
@@ -141,8 +143,16 @@ async def list_events(
     bbox: str | None = None,
     limit: int = Query(default=50, le=500),
     pool: asyncpg.Pool = Depends(get_pool),
+    redis: aioredis.Redis = Depends(get_redis),
 ):
     box = parse_bbox(bbox)
+    key = f"cache:events:{status}:{kind}:{region}:{since and since.isoformat()}:{box}:{limit}"
+    return await cached_json(
+        redis, key, EVENTS_TTL, lambda: query_events(pool, status, kind, region, since, box, limit)
+    )
+
+
+async def query_events(pool, status, kind, region, since, box, limit) -> list[dict]:
     clauses = ["status <> 'pending'", "merged_into IS NULL"]
     args: list = []
     if status != "all":
@@ -171,7 +181,15 @@ async def list_events(
 
 
 @router.get("/events/{event_id}")
-async def get_event(event_id: str, pool: asyncpg.Pool = Depends(get_pool)):
+async def get_event(
+    event_id: str, pool: asyncpg.Pool = Depends(get_pool), redis: aioredis.Redis = Depends(get_redis)
+):
+    return await cached_json(
+        redis, f"cache:event:{event_id}", EVENTS_TTL, lambda: query_event(pool, event_id)
+    )
+
+
+async def query_event(pool: asyncpg.Pool, event_id: str) -> dict:
     row = await pool.fetchrow(f"SELECT {EVENT_COLUMNS} FROM events WHERE id = $1", event_id)
     if row is None or row["status"] == "pending":
         raise HTTPException(404, "event not found")
@@ -198,8 +216,18 @@ async def timeline(
     hours: int = Query(default=24, ge=1, le=24 * 14),
     bucket_minutes: int = Query(default=30, ge=5, le=1440),
     pool: asyncpg.Pool = Depends(get_pool),
+    redis: aioredis.Redis = Depends(get_redis),
 ):
     """Degraded-aircraft share over time across all monitored regions."""
+    return await cached_json(
+        redis,
+        f"cache:timeline:{hours}:{bucket_minutes}",
+        TIMELINE_TTL,
+        lambda: query_timeline(pool, hours, bucket_minutes),
+    )
+
+
+async def query_timeline(pool: asyncpg.Pool, hours: int, bucket_minutes: int) -> list[dict]:
     rows = await pool.fetch(
         """
         SELECT time_bucket(make_interval(mins => $2), time) AS bucket,

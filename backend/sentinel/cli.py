@@ -4,7 +4,9 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 import sys
+import tempfile
 
 from sentinel import metrics
 from sentinel.config import get_settings
@@ -18,6 +20,9 @@ def _logging() -> None:
 def cmd_api(args: argparse.Namespace) -> None:
     import uvicorn
 
+    if args.workers > 1 and "PROMETHEUS_MULTIPROC_DIR" not in os.environ:
+        # Workers inherit this and write metrics to shared files, so any worker's /metrics covers all of them.
+        os.environ["PROMETHEUS_MULTIPROC_DIR"] = tempfile.mkdtemp(prefix="sentinel-metrics-")
     uvicorn.run(
         "sentinel.api.app:create_app",
         factory=True,

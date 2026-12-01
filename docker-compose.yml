@@ -1,5 +1,6 @@
 x-backend: &backend
   build: ./backend
+  image: sentinel-backend
   restart: unless-stopped
   env_file:
     - path: .env
@@ -53,7 +54,7 @@ services:
 
   api:
     <<: *backend
-    command: ["sentinel", "api", "--port", "8000", "--workers", "2"]
+    command: ["sentinel", "api", "--port", "8000", "--workers", "4"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
       interval: 15s
@@ -98,6 +99,17 @@ services:
       - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
       - "127.0.0.1:3000:3000"
+
+  k6:
+    image: grafana/k6:0.55.0
+    profiles: ["loadtest"]
+    command: ["run", "--summary-export=/scripts/results/summary.json", "/scripts/k6.js"]
+    environment:
+      BASE_URL: http://api:8000
+    volumes:
+      - ./loadtest:/scripts
+    depends_on:
+      - api
 
 volumes:
   pgdata:

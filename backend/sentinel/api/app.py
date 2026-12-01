@@ -1,13 +1,15 @@
 from __future__ import annotations
 
+import time
 from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
-from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST
 
+from sentinel import metrics
 from sentinel.api.deps import check_rate_limit, hash_key
 from sentinel.api.live import LiveHub
 from sentinel.api.routes import router
@@ -71,6 +73,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return response
         return await call_next(request)
 
+    # Registered last so it runs outermost and times the rate limiter too.
+    @app.middleware("http")
+    async def observe(request: Request, call_next):
+        t0 = time.perf_counter()
+        response = await call_next(request)
+        route = request.scope.get("route")
+        # Label by route template, never the raw path, to keep cardinality bounded.
+        metrics.HTTP_REQUESTS.labels(
+            request.method, getattr(route, "path", "unmatched"), str(response.status_code)
+        ).observe(time.perf_counter() - t0)
+        return response
+
     app.include_router(router)
 
     @app.websocket("/ws/live")
@@ -79,7 +93,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/metrics", include_in_schema=False)
     async def metrics_endpoint():
-        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+        return Response(metrics.render(), media_type=CONTENT_TYPE_LATEST)
 
     return app
 

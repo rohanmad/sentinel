@@ -59,6 +59,7 @@ class LiveHub:
         self.redis = redis
         self.pubsub_redis = pubsub_redis
         self.clients: set[Client] = set()
+        self.snapshot: dict | None = None
         self._task: asyncio.Task | None = None
 
     async def start(self) -> None:
@@ -79,6 +80,7 @@ class LiveHub:
                     if msg["type"] != "message":
                         continue
                     snapshot = orjson.loads(msg["data"])
+                    self.snapshot = snapshot
                     for client in list(self.clients):
                         client.offer(frame_for(snapshot, client.bbox))
             except asyncio.CancelledError:
@@ -86,6 +88,12 @@ class LiveHub:
             except Exception:
                 log.exception("live subscription failed; retrying")
                 await asyncio.sleep(2)
+
+    async def latest(self) -> dict:
+        """The last published snapshot, held in memory; Redis is only read before the first publish."""
+        if self.snapshot is None:
+            self.snapshot = await self.current()
+        return self.snapshot
 
     async def current(self) -> dict:
         cells, events, stats = await self.redis.mget(LIVE_CELLS_KEY, LIVE_EVENTS_KEY, LIVE_STATS_KEY)
@@ -109,7 +117,7 @@ class LiveHub:
             return
         self.clients.add(client)
         metrics.WS_CLIENTS.inc()
-        client.offer(frame_for(await self.current(), client.bbox))
+        client.offer(frame_for(await self.latest(), client.bbox))
 
         async def reader() -> None:
             while True:
@@ -119,7 +127,7 @@ class LiveHub:
                         client.bbox = parse_bbox_list(msg["bbox"])
                     except ValueError:
                         continue
-                    client.offer(frame_for(await self.current(), client.bbox))
+                    client.offer(frame_for(await self.latest(), client.bbox))
 
         async def writer() -> None:
             while True:
