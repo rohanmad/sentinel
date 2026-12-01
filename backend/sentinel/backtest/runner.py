@@ -55,7 +55,8 @@ def run_synthetic_backtest(seeds: int = 10, hours: float = 4) -> dict:
     settings = get_detection_settings()
     start = 1_800_000_000.0
     duration = hours * 3600
-    totals = {"ground_truth": 0, "true_positives": 0, "false_alarms": 0, "detected": 0}
+    # One detected event can cover several nearby emitters, so detected_events may be below true_positives.
+    totals = {"ground_truth": 0, "true_positives": 0, "false_alarms": 0, "detected_events": 0}
     delays: list[float] = []
     throughputs: list[float] = []
     observations = 0
@@ -81,7 +82,7 @@ def run_synthetic_backtest(seeds: int = 10, hours: float = 4) -> dict:
         totals["ground_truth"] += s.ground_truth
         totals["true_positives"] += s.true_positives
         totals["false_alarms"] += s.false_alarms
-        totals["detected"] += s.detected
+        totals["detected_events"] += s.detected
         delays.extend(s.delays_s)
         throughputs.append(result.throughput)
         observations += result.observations

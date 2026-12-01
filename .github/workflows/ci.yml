@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: timescale/timescaledb-ha:pg16
+        env:
+          POSTGRES_USER: sentinel
+          POSTGRES_PASSWORD: sentinel
+          POSTGRES_DB: sentinel
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sentinel -d sentinel"
+          --health-interval 5s --health-retries 30
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      SENTINEL_TEST_ADMIN_URL: postgresql://sentinel:sentinel@localhost:5432/sentinel
+      SENTINEL_TEST_REDIS_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - name: Unit and integration tests (TimescaleDB + Redis)
+        run: uv run pytest -q
+      - name: Detection regression gate (synthetic backtest)
+        run: |
+          uv run sentinel backtest synthetic --seeds 10 --hours 4 --output backtest.json > /dev/null
+          python - <<'EOF'
+          import json
+          r = json.load(open("backtest.json"))
+          print({k: r[k] for k in ("detection_rate", "false_alarms_per_day", "median_detection_delay_s", "p95_detection_delay_s")})
+          assert r["detection_rate"] >= 0.95, "detection rate regressed"
+          assert r["false_alarms_per_day"] <= 0.5, "false alarms regressed"
+          assert r["p95_detection_delay_s"] <= 300, "detection delay regressed"
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backtest
+          path: backend/backtest.json
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  images:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build

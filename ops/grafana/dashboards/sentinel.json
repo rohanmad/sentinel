@@ -46,12 +46,25 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sentinel_tracked_aircraft",
+          "expr": "max(sentinel_tracked_aircraft{job=\"processor\"})",
           "legendFormat": "__auto"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
         "overrides": []
       },
       "options": {
@@ -91,7 +104,19 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "ops"
+          "unit": "ops",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
         },
         "overrides": []
       },
@@ -126,12 +151,25 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sentinel_active_events{kind=\"jamming\"}",
+          "expr": "max(sentinel_active_events{job=\"processor\",kind=\"jamming\"})",
           "legendFormat": "__auto"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
         "overrides": []
       },
       "options": {
@@ -165,12 +203,25 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sentinel_active_events{kind=\"spoofing\"}",
+          "expr": "max(sentinel_active_events{job=\"processor\",kind=\"spoofing\"})",
           "legendFormat": "__auto"
         }
       ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
         "overrides": []
       },
       "options": {
@@ -210,7 +261,19 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "s"
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
         },
         "overrides": []
       },
@@ -251,7 +314,19 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "s"
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
         },
         "overrides": []
       },
@@ -502,7 +577,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sentinel_stream_pending",
+          "expr": "max(sentinel_stream_pending{job=\"processor\"})",
           "legendFormat": "pending messages"
         },
         {
@@ -511,7 +586,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sentinel_cells",
+          "expr": "max(sentinel_cells{job=\"processor\"})",
           "legendFormat": "cells with traffic"
         }
       ],
