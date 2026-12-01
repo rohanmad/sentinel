@@ -102,6 +102,7 @@ Past saturation (about 1,600 req/s served on this machine), requests queue for a
 Requirements: Docker with Compose.
 
 ```bash
+git clone https://github.com/rohanmad/sentinel && cd sentinel
 cp .env.example .env
 docker compose up -d --build            # db, redis, migrate, api, poller, processor, notifier, web
 open http://localhost:8080
