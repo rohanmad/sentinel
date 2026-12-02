@@ -6,6 +6,10 @@ Real-time GPS jamming and spoofing detection from public aircraft transponder (A
 
 ![Live map](docs/live-map.png)
 
+Each event has its own page with the zones it covers, the aircraft that reported degraded GPS (with flight paths), and any position jumps:
+
+![Event page](docs/event-page.png)
+
 Aircraft continuously broadcast their position along with how much they trust it (the NIC and NACp integrity fields). When GPS is jammed those values collapse; when it is spoofed, positions jump impossibly far. Sentinel ingests live traffic from community receiver networks, finds places where many aircraft are affected at once, and tracks each one as an event with a footprint, a timeline, and alerts for anyone watching that area.
 
 In its first hour running, it independently flagged the interference zones that pilots and aviation agencies report most often: Kaliningrad and northern Poland, the Gulf of Finland, Gotland, the western Black Sea, Syria, and the Persian Gulf (including spoofing near the UAE). The US control regions stayed quiet.
@@ -121,7 +125,7 @@ Local development:
 
 ```bash
 cd backend && uv sync
-uv run pytest                     # 43 tests; integration tests use the compose db (port 5433) and redis
+uv run pytest                     # 44 tests; integration tests use the compose db (port 5433) and redis
 uv run sentinel backtest synthetic --seeds 10 --hours 4
 cd ../frontend && npm install && npm run dev   # proxies /api and /ws to localhost:8000
 ```
@@ -163,7 +167,7 @@ loadtest/             k6 scenario
 ## Testing and CI
 
 - 23 unit tests for the detector, covering witness rules, onset windows, hysteresis, merging, and spoof attribution.
-- 20 integration tests against real TimescaleDB and Redis: auth, ownership checks, area validation, bbox queries, rate limiting, SSRF rejection, and the notifier's fan-out, idempotency, backoff, dead-lettering, send-time revalidation, and closing events orphaned by a lost checkpoint.
+- 21 integration tests against real TimescaleDB and Redis: auth, ownership checks, area validation, bbox queries, rate limiting, SSRF rejection, zone-scoped event aircraft and position jumps, and the notifier's fan-out, idempotency, backoff, dead-lettering, send-time revalidation, and closing events orphaned by a lost checkpoint.
 - CI runs ruff, the full test suite with TimescaleDB and Redis service containers, a synthetic backtest that fails the build if detection rate, false alarms, or delay regress, the frontend lint and build, and the Docker image builds.
 
 ## Limitations
